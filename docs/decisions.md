@@ -1,0 +1,12 @@
+# Decision log
+
+Required by BRD Annexure A.4. Add a new entry at the top for every decision that
+changes how the system is built, and link the pull request or client answer.
+
+| No. | Date | Decision | Why | By |
+|---|---|---|---|---|
+| D-001 | 2026-11-28 | One repository with npm workspaces: `api/` (Node 22, Express 5, Prisma 7) and `web/` (React 18, Vite). | Matches the starter kit's folder structure and lets CI run every check from the root. | Victor |
+| D-002 | 2026-11-28 | Prisma 7 with the `@prisma/adapter-pg` driver adapter; the generated client lives in `api/src/generated/` and is not committed. | Prisma 7 requires an adapter and an explicit output path. Generating on install keeps the client in step with the schema. | Victor |
+| D-003 | 2026-11-28 | React is pinned to 18.3 and TypeScript to 5.9, although the Vite template now defaults to React 19 and TypeScript 7. | Annexure A.1 names React 18. typescript-eslint does not yet support TypeScript 7. | Victor |
+| D-004 | 2026-11-28 | Only a `Company` table exists for now. The full data model waits for the approved design document (due 1 Dec). | Lets migrations and the database test run end to end without deciding the model early. | Victor |
+| D-005 | 2026-11-28 | `npm audit` reports a high-severity ReDoS in `effect`, pulled in by the Prisma CLI. Accepted for now. | It is a development tool and is not shipped to users. The only offered fix downgrades to Prisma 6. Recheck when Prisma releases an update. | Victor |

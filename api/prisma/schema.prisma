@@ -1,0 +1,21 @@
+// StockRoom database schema.
+// The full data model comes from the approved design document (due 1 Dec).
+// Only the tenant root exists for now so migrations can run end to end.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// A company using StockRoom. Every business record belongs to exactly one
+/// company, and one company can never read another's data (BRD R3, Annexure A.2).
+model Company {
+  id        String   @id @default(uuid())
+  name      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+}

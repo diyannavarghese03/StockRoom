@@ -1,0 +1,20 @@
+{
+  "name": "stockroom",
+  "private": true,
+  "description": "StockRoom Phase 1: stock control for Kovai Build Mart",
+  "engines": {
+    "node": ">=22 <23"
+  },
+  "workspaces": [
+    "api",
+    "web"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev -w api",
+    "dev:web": "npm run dev -w web",
+    "typecheck": "npm run typecheck --workspaces",
+    "lint": "npm run lint --workspaces",
+    "test": "npm run test --workspaces --if-present",
+    "build": "npm run build --workspaces"
+  }
+}

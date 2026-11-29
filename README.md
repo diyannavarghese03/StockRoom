@@ -1,2 +1,77 @@
 # StockRoom
-StockRoom Full stack Application 
+StockRoom Full stack Application
+
+Stock control system for Kovai Build Mart (LogicVeda internship, Web Development, Month 1). Release 1.0 is due on 25 December 2026.
+
+Every change to stock is recorded as a movement that cannot be edited, and stock on hand is worked out from those movements. Items can be held in several units (tonnes, bundles, pieces, kilos, metres). Offcuts from cutting are stock, and damaged goods are graded as seconds or scrap.
+
+Stack
+Part	Technology
+Web app (web/)	React 18, TypeScript, Vite
+API (api/)	Node.js 22, TypeScript, Express 5
+Database	PostgreSQL 17 with Prisma 7
+Background jobs	Redis with BullMQ
+Live updates	Socket.io
+Tooling	Docker Compose, GitHub Actions, Render
+Run it locally
+You need Node.js 22, Docker Desktop and Git.
+
+git clone <this-repo-url> stockroom
+cd stockroom
+nvm use                      # switches to Node 22 from .nvmrc
+npm install                  # installs api/ and web/
+cp api/.env.example api/.env
+docker compose up -d         # starts PostgreSQL and Redis
+npm run db:migrate -w api    # creates the database tables
+Then start the API and the web app, each in its own terminal:
+
+npm run dev:api              # http://localhost:4000
+npm run dev:web              # http://localhost:5173
+Open http://localhost:5173. The "System status" card should show API, Database and Job queue as up. The health check is also at http://localhost:4000/api/v1/health.
+
+The web app needs no settings locally. When it is deployed separately from the API, set VITE_API_URL to the API's address (see web/.env.example).
+
+Checks
+These run on every pull request in GitHub Actions. Run them before you push:
+
+npm run typecheck
+npm run lint
+npm test          # API tests need `docker compose up -d` first
+npm run build
+Folder structure
+api/
+  prisma/schema.prisma     database schema
+  prisma/migrations/       committed migrations
+  src/app.ts               Express app (routes are added here)
+  src/server.ts            HTTP server and Socket.io
+  src/modules/             one folder per area: orgs, items, ledger, receiving, transfers, counts
+  src/workers/             BullMQ jobs (for example the item file loader)
+  test/                    API tests
+web/
+  src/components/          React components
+  src/lib/api.ts           calls to the API
+docs/
+  decisions.md             decision log
+  private/                 confidential client notes (git-ignored)
+docker-compose.yml         PostgreSQL and Redis for local development
+.github/workflows/ci.yml   CI
+How we work
+Never commit straight to main. Make a branch for each task, for example task/item-master.
+Open a pull request and ask one teammate to review it before merging.
+Commit from your own GitHub account, in small commits with clear messages.
+Never commit passwords or keys. Only api/.env.example is committed.
+Record design decisions in docs/decisions.md.
+Fixed API addresses
+The LogicVeda platform tests these automatically (BRD Annexure A.3). Do not rename them.
+
+Address	Use
+POST /api/v1/auth/login	Sign in
+GET /api/v1/products?search=	Item search
+GET /api/v1/stock?productId=	Stock by site, with in-transit
+POST /api/v1/receipts	Receive against a PO line
+POST /api/v1/transfers	Dispatch
+POST /api/v1/transfers/{id}/receive	Receive a transfer
+POST /api/v1/counts, POST /api/v1/counts/{id}/approve	Counts
+GET /api/v1/health	Health check (done)
+Team
+Team No 2: Nithiya Sri K, Diya Anna Varghese and Victor Ikeh Chibundum. Mentor: Shaurya Pandey.

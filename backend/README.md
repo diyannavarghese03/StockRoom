@@ -4,7 +4,7 @@ The Express API uses Prisma 7 with PostgreSQL. Copy `.env.example` to `.env`,
 then start the local PostgreSQL service from the repository root:
 
 ```sh
-docker compose -f docker312.yaml up -d postgres
+docker compose -f docker312.yaml up -d postgresdocker exec stockroom_redis redis-cli ping
 ```
 
 Copy `backend/.env.example` to `backend/.env`. Then, from the repository root,

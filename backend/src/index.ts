@@ -1,6 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import { prisma } from "./db.js";
+import { redis } from "./redis.js";
 
 const app = express();
 const port = Number(process.env.PORT ?? 3000);
@@ -18,6 +19,7 @@ app.get("/health", async (_request, response) => {
 async function startServer() {
   try {
     await prisma.$connect();
+    await redis.connect();
     app.listen(port, () => {
       console.log(`StockRoom API listening on port ${port}`);
     });
@@ -28,3 +30,4 @@ async function startServer() {
 }
 
 void startServer();
+  

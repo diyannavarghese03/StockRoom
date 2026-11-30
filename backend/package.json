@@ -4,7 +4,12 @@
   "description": "StockRoom Full stack Application",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",    
+    "predev": "prisma generate",
+    "dev": "tsx watch src/index.ts",
+    "db:generate": "prisma generate",
+    "db:validate": "prisma validate",
+    "build": "tsc --noEmit",
+    "test": "echo \"Error: no test specified\" && exit 1"
   },
   "repository": {
     "type": "git",
@@ -19,12 +24,18 @@
   },
   "homepage": "https://github.com/diyannavarghese03/StockRoom#readme",
   "dependencies": {
-    "express": "^5.3.0"
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "express": "^5.3.0",
+    "pg": "^8.16.3",
+    "redis": "^6.4.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",
+    "@types/pg": "^8.15.5",
     "dotenv": "^18.0.10",
+    "prisma": "^7.10.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   },

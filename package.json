@@ -1,4 +1,11 @@
 {
+  "name": "stockroom",
+  "private": true,
+  "scripts": {
+    "dev": "npm run dev:api",
+    "dev:api": "npm --prefix backend run dev",
+    "dev:web": "npm --prefix frontend run dev"
+  },
   "dependencies": {
     "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",

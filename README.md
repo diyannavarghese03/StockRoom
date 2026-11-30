@@ -12,6 +12,7 @@ connected to PostgreSQL and Redis.
 | --- | --- |
 | Frontend | React 18, TypeScript, Vite |
 | API | Node.js 22, Express, TypeScript |
+| Live transport | Socket.IO |
 | Database | PostgreSQL, Prisma 7 |
 | Jobs | Redis with the `redis` Node.js client and BullMQ |
 | Local services | Docker Compose |
@@ -19,8 +20,10 @@ connected to PostgreSQL and Redis.
 The API connects to Redis and initializes a BullMQ `stockroom` queue at
 startup. A worker factory is available for future job handlers; no
 application-specific jobs or worker process are registered yet. Response
-caching and Redis-backed sessions are not implemented. The frontend is
-currently the default Vite/React starter screen.
+caching and Redis-backed sessions are not implemented. Socket.IO is attached
+to the API HTTP server and is ready for future live-update events, which are
+not yet emitted. The frontend is currently the default Vite/React starter
+screen.
 
 ## Requirements
 
@@ -102,6 +105,7 @@ Configure these values in `backend/.env`:
 | `DATABASE_URL` | PostgreSQL connection string | `postgresql://user:user@localhost:5432/stockroom_db?schema=public` |
 | `REDIS_URL` | Redis connection string | `redis://localhost:6379` |
 | `PORT` | API listening port | `3000` |
+| `FRONTEND_ORIGIN` | Allowed origin for Socket.IO connections | `http://localhost:5173` |
 
 `backend/.env.example` contains the local defaults. Keep `.env` files private;
 do not commit credentials.

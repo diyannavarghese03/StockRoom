@@ -1,11 +1,20 @@
 import "dotenv/config";
+import { createServer } from "node:http";
 import express from "express";
+import { Server } from "socket.io";
 import { prisma } from "./db.js";
 import { stockroomQueue } from "./queues/stockroom.js";
 import { redis } from "./redis.js";
 
 const app = express();
 const port = Number(process.env.PORT ?? 3000);
+const httpServer = createServer(app);
+
+export const io = new Server(httpServer, {
+  cors: {
+    origin: process.env.FRONTEND_ORIGIN ?? "http://localhost:5173",
+  },
+});
 
 app.get("/health", async (_request, response) => {
   let databaseConnected = true;
@@ -57,7 +66,7 @@ async function startServer() {
     return;
   }
 
-  app.listen(port, () => {
+  httpServer.listen(port, () => {
     console.log(`StockRoom API listening on port ${port}`);
   });
 }

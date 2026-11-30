@@ -32,13 +32,17 @@ we will build and what changes if the answer differs.
 
 ```mermaid
 flowchart LR
-  Web["Web app<br/>React 18 + Vite"] -- "HTTPS /api/v1" --> API["API<br/>Node 22 + Express 5"]
-  Web <-- "Socket.io" --> API
-  API -- "Prisma 7" --> PG[("PostgreSQL 17")]
-  API -- "jobs" --> Redis[("Redis")]
-  Worker["Worker<br/>BullMQ"] -- "jobs" --> Redis
-  Worker -- "Prisma 7" --> PG
-  API -- "pub/sub" --> Redis
+  Web["Web app: React 18 + Vite"]
+  API["API: Node 22 + Express 5"]
+  Worker["Worker: BullMQ jobs"]
+  PG[("PostgreSQL 17")]
+  Redis[("Redis")]
+  Web -->|HTTPS /api/v1| API
+  API -.->|Socket.io stock.changed| Web
+  API -->|Prisma 7| PG
+  Worker -->|Prisma 7| PG
+  API -->|queue jobs, pub/sub| Redis
+  Worker -->|read jobs| Redis
 ```
 
 - **API** (`api/src/modules/*`): one folder per module from team.md, each with routes, a service
@@ -171,14 +175,14 @@ erDiagram
   site ||--o{ location : has
   company ||--o{ app_user : employs
   app_user ||--o{ user_site : "acts at"
-  site ||--o{ user_site : ""
+  site ||--o{ user_site : "staffed by"
   company ||--o{ item : sells
   item ||--o{ item_unit : "can be counted in"
   movement ||--|{ movement_line : contains
-  item ||--o{ movement_line : ""
-  location ||--o{ movement_line : ""
-  item ||--o{ stock_balance : ""
-  location ||--o{ stock_balance : ""
+  item ||--o{ movement_line : "moved in"
+  location ||--o{ movement_line : "held at"
+  item ||--o{ stock_balance : "balance of"
+  location ||--o{ stock_balance : "balance at"
   purchase_order ||--|{ po_line : has
   purchase_order ||--o{ receipt : "received by"
   receipt ||--|| movement : posts

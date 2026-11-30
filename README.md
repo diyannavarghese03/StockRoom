@@ -1,77 +1,156 @@
 # StockRoom
-StockRoom Full stack Application
 
-Stock control system for Kovai Build Mart (LogicVeda internship, Web Development, Month 1). Release 1.0 is due on 25 December 2026.
+StockRoom is a stock-management application project. Its product goals include
+tracking stock movements, supporting multiple units of measure, and recording
+offcuts and damaged goods. Those business features are not implemented yet; the
+repository currently contains an initial React frontend and an Express API
+connected to PostgreSQL and Redis.
 
-Every change to stock is recorded as a movement that cannot be edited, and stock on hand is worked out from those movements. Items can be held in several units (tonnes, bundles, pieces, kilos, metres). Offcuts from cutting are stock, and damaged goods are graded as seconds or scrap.
+## Current stack
 
-Stack
-Part	Technology
-Web app (web/)	React 18, TypeScript, Vite
-API (api/)	Node.js 22, TypeScript, Express 5
-Database	PostgreSQL 17 with Prisma 7
-Background jobs	Redis with BullMQ
-Live updates	Socket.io
-Tooling	Docker Compose, GitHub Actions, Render
-Run it locally
-You need Node.js 22, Docker Desktop and Git.
+| Area | Technology |
+| --- | --- |
+| Frontend | React 18, TypeScript, Vite |
+| API | Node.js 22, Express, TypeScript |
+| Database | PostgreSQL, Prisma 7 |
+| Jobs | Redis with the `redis` Node.js client and BullMQ |
+| Local services | Docker Compose |
 
-git clone <this-repo-url> stockroom
-cd stockroom
-nvm use                      # switches to Node 22 from .nvmrc
-npm install                  # installs api/ and web/
-cp api/.env.example api/.env
-docker compose up -d         # starts PostgreSQL and Redis
-npm run db:migrate -w api    # creates the database tables
-Then start the API and the web app, each in its own terminal:
+The API connects to Redis and initializes a BullMQ `stockroom` queue at
+startup. A worker factory is available for future job handlers; no
+application-specific jobs or worker process are registered yet. Response
+caching and Redis-backed sessions are not implemented. The frontend is
+currently the default Vite/React starter screen.
 
-npm run dev:api              # http://localhost:4000
-npm run dev:web              # http://localhost:5173
-Open http://localhost:5173. The "System status" card should show API, Database and Job queue as up. The health check is also at http://localhost:4000/api/v1/health.
+## Requirements
 
-The web app needs no settings locally. When it is deployed separately from the API, set VITE_API_URL to the API's address (see web/.env.example).
+- Node.js 22 and npm
+- Docker Desktop with Docker Compose
+- Ubuntu on WSL with Docker available in the distro. If using Docker Desktop,
+  enable WSL integration for Ubuntu.
 
-Checks
-These run on every pull request in GitHub Actions. Run them before you push:
+## Run locally
 
-npm run typecheck
-npm run lint
-npm test          # API tests need `docker compose up -d` first
-npm run build
-Folder structure
-api/
-  prisma/schema.prisma     database schema
-  prisma/migrations/       committed migrations
-  src/app.ts               Express app (routes are added here)
-  src/server.ts            HTTP server and Socket.io
-  src/modules/             one folder per area: orgs, items, ledger, receiving, transfers, counts
-  src/workers/             BullMQ jobs (for example the item file loader)
-  test/                    API tests
-web/
-  src/components/          React components
-  src/lib/api.ts           calls to the API
-docs/
-  decisions.md             decision log
-  private/                 confidential client notes (git-ignored)
-docker-compose.yml         PostgreSQL and Redis for local development
-.github/workflows/ci.yml   CI
-How we work
-Never commit straight to main. Make a branch for each task, for example task/item-master.
-Open a pull request and ask one teammate to review it before merging.
-Commit from your own GitHub account, in small commits with clear messages.
-Never commit passwords or keys. Only api/.env.example is committed.
-Record design decisions in docs/decisions.md.
-Fixed API addresses
-The LogicVeda platform tests these automatically (BRD Annexure A.3). Do not rename them.
+Run these commands in an Ubuntu WSL terminal from the repository root
+(`/mnt/c/Projects/StockRoom`). Install each app's dependencies and create the
+backend environment file:
 
-Address	Use
-POST /api/v1/auth/login	Sign in
-GET /api/v1/products?search=	Item search
-GET /api/v1/stock?productId=	Stock by site, with in-transit
-POST /api/v1/receipts	Receive against a PO line
-POST /api/v1/transfers	Dispatch
-POST /api/v1/transfers/{id}/receive	Receive a transfer
-POST /api/v1/counts, POST /api/v1/counts/{id}/approve	Counts
-GET /api/v1/health	Health check (done)
-Team
-Team No 2: Nithiya Sri K, Diya Anna Varghese and Victor Ikeh Chibundum. Mentor: Shaurya Pandey.
+```bash
+npm install --prefix backend
+npm install --prefix frontend
+cp backend/.env.example backend/.env
+```
+
+Start PostgreSQL and Redis:
+
+```bash
+docker compose -f docker312.yaml up -d postgres redis
+```
+
+If Docker reports permission denied for `/var/run/docker.sock`, start the
+command with `sudo`:
+
+```bash
+sudo docker compose -f docker312.yaml up -d postgres redis
+```
+
+Verify Redis is responding:
+
+```bash
+sudo docker exec stockroom_redis redis-cli ping
+```
+
+The expected response is `PONG`.
+
+The Compose file publishes PostgreSQL on port `5432` and Redis on port `6379`.
+Because the API runs directly in WSL (not in a container), its connection URLs
+use `localhost`:
+
+```env
+DATABASE_URL="postgresql://user:user@localhost:5432/stockroom_db?schema=public"
+REDIS_URL=redis://localhost:6379
+PORT=3000
+```
+
+These are already in `backend/.env.example`. The copied
+`backend/.env` is loaded when the API starts.
+
+Start the API from the repository root in WSL:
+
+```bash
+npm run dev
+```
+
+The `predev` script generates the Prisma client automatically. The API listens
+on `http://localhost:3000` after it connects to PostgreSQL, Redis, and the
+BullMQ queue.
+
+In another terminal, start the frontend:
+
+```bash
+npm run dev:web
+```
+
+Vite prints the local frontend URL, normally `http://localhost:5173`.
+
+## Environment variables
+
+Configure these values in `backend/.env`:
+
+| Variable | Purpose | Local example |
+| --- | --- | --- |
+| `DATABASE_URL` | PostgreSQL connection string | `postgresql://user:user@localhost:5432/stockroom_db?schema=public` |
+| `REDIS_URL` | Redis connection string | `redis://localhost:6379` |
+| `PORT` | API listening port | `3000` |
+
+`backend/.env.example` contains the local defaults. Keep `.env` files private;
+do not commit credentials.
+
+## API
+
+The API currently exposes:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/health` | Checks PostgreSQL and Redis, returning `503` if either is unavailable |
+
+The `stockroom` BullMQ queue is initialized during API startup using
+`REDIS_URL`. `backend/src/workers/stockroom.ts` exports a worker factory to use
+when job handlers are added. No application jobs are currently enqueued or
+processed. The existing Redis client remains in place for the `/health` ping.
+
+## Database and checks
+
+Run backend Prisma and TypeScript checks from the repository root:
+
+```bash
+npm --prefix backend run db:generate
+npm --prefix backend run db:validate
+npm --prefix backend run build
+```
+
+Build and lint the frontend:
+
+```bash
+npm --prefix frontend run build
+npm --prefix frontend run lint
+```
+
+The Prisma schema does not define application models yet, so database
+migrations and data-backed stock features are not available. The backend test
+script is also a placeholder.
+
+## Project layout
+
+```text
+backend/
+  prisma/schema.prisma    Prisma schema
+  src/db.ts               PostgreSQL Prisma client
+  src/index.ts            Express API and startup
+  src/redis.ts            Redis health client and BullMQ connection settings
+  src/queues/stockroom.ts BullMQ queue
+  src/workers/stockroom.ts BullMQ worker factory
+frontend/
+  src/                    React application
+docker312.yaml            Local PostgreSQL and Redis services
+```

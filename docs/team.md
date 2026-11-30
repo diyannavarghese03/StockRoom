@@ -14,7 +14,7 @@ for the whole team).
 |---|---|---|---|
 | Victor Ikeh Chibundum | `ikehvictor` | **Repo and frontend lead** | Keeps CI green, manages deploys on Render, builds the shared app shell and screen components, and makes sure every pull request gets a reviewer within a day. |
 | Nithiya Sri K | `NithiyaSriK22` | **Client lead** | Sends questions to Mr. Subramaniam, tracks his answers and the open points, writes the Friday 6 pm status note, and records client answers in `docs/decisions.md`. |
-| Diya Anna Varghese | `diyannavarghese03` | **Design and quality lead** | Owns the design document and its approval, and keeps the acceptance checklist below up to date, with a test for each item before release. |
+| Diya Anna Varghese | `diyannavarghese03` | **Design and quality lead** | Reviews the design document for testability, and keeps the acceptance checklist below up to date, with a test for each item before release. |
 
 ## Module owners
 
@@ -49,15 +49,16 @@ The client's own requirements add three pieces that sit on top of the modules ab
   builds them in order. Item master and the data loader share the unit rules, so one person owns
   both.
 - **Week 2 is not blocked.** The first working slice (sign-in, one item, one receipt) needs
-  modules 1, 2 and 4, which are split between Nithiya and Victor. Diya leads the design document
-  that all of them follow.
+  modules 1, 2 and 4, which are split between Nithiya and Victor. All of them follow the design
+  document.
 
 ## Order of work
 
-1. **Design document approved** (Diya leads; all three contribute their module's part). The data
+1. **Design document approved** ([design.md](design.md); Victor drafts it as the LogicVeda task
+   owner, and each of us checks their module's part). The data
    model, units and ledger rules must be agreed before code that depends on them is merged.
-2. **Week 2:** organisation and ledger (Nithiya), item master and data loader (Victor), design
-   approval and the transfer and count data model (Diya).
+2. **Week 2:** organisation and ledger (Nithiya), item master and data loader (Victor), the
+   transfer and count data model (Diya).
 3. **Week 3:** receiving (Nithiya), transfers, cutting and counts (Diya), loading the client data
    on staging (Victor).
 4. **Week 4:** live updates and screens (Victor), printed documents (Diya and Nithiya), testing

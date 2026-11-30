@@ -103,3 +103,4 @@ The LogicVeda platform tests these automatically (BRD Annexure A.3). Do not rena
 ## Team
 
 Team No 2: Nithiya Sri K, Diya Anna Varghese and Victor Ikeh Chibundum. Mentor: Shaurya Pandey.
+Who owns which module, and each member's role, is in [docs/team.md](docs/team.md).

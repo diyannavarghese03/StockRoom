@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 
 function isBodyParseError(err: unknown): boolean {
@@ -17,6 +19,11 @@ export interface AppDeps {
     redis: HealthProbe;
   };
   corsOrigins: string[];
+  /**
+   * Folder holding the built web app (web/dist). When set and built, the API
+   * also serves the website, so staging and production need one address only.
+   */
+  webDir?: string;
 }
 
 const PROBE_TIMEOUT_MS = 2000;
@@ -74,6 +81,20 @@ export function createApp(deps: AppDeps): Express {
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "not_found" });
   });
+
+  const webIndex = deps.webDir ? path.join(deps.webDir, "index.html") : undefined;
+  if (deps.webDir && webIndex && existsSync(webIndex)) {
+    app.use(express.static(deps.webDir, { index: false, maxAge: "1h" }));
+    // Any other page address loads the web app, which shows the right screen.
+    app.use((req, res, next) => {
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        next();
+        return;
+      }
+      res.setHeader("Cache-Control", "no-cache");
+      res.sendFile(webIndex);
+    });
+  }
 
   // Last in the chain: always answer in JSON and never leak a stack trace.
   app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {

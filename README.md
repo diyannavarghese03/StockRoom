@@ -56,6 +56,22 @@ npm test          # API tests need `docker compose up -d` first
 npm run build
 ```
 
+## Staging on Render
+
+Staging runs from [`render.yaml`](render.yaml), a Render Blueprint. It creates:
+
+- `stockroom-staging`: one web service that runs the API and also serves the built web app,
+  so the whole system has one address;
+- `stockroom-db`: PostgreSQL;
+- `stockroom-redis`: Redis (Render Key Value), reachable only from our Render services.
+
+Every merge to `main` deploys automatically. On each start, Render applies any new database
+migrations (`prisma migrate deploy`) and then starts the API. Render checks
+`/api/v1/health` and only switches to the new version when it answers OK.
+
+The free plans sleep when unused, so the first request after a quiet spell can take up to a
+minute. Database and Redis addresses are filled in by Render; nothing secret is committed.
+
 ## Folder structure
 
 ```
@@ -76,6 +92,7 @@ docs/
   team.md                  roles and module owners
   private/                 confidential client notes (git-ignored)
 docker-compose.yml         PostgreSQL and Redis for local development
+render.yaml                staging services on Render
 .github/workflows/ci.yml   CI
 ```
 

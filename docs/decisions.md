@@ -5,6 +5,7 @@ changes how the system is built, and link the pull request or client answer.
 
 | No. | Date | Decision | Why | By |
 |---|---|---|---|---|
+| D-006 | 2026-11-30 | Design in `docs/design.md`: company-scoped tables with composite company keys (plus row-level security), an append-only movement ledger with a balance table kept in the same transaction, quantities as `numeric(18,3)` in the base unit, and every module posting stock through one `postMovement` function. | BRD R3, R9–R13, R27 and rules 1 and 10. Pending approval by the mentor or client. | Victor |
 | D-001 | 2026-11-28 | One repository with npm workspaces: `api/` (Node 22, Express 5, Prisma 7) and `web/` (React 18, Vite). | Matches the starter kit's folder structure and lets CI run every check from the root. | Victor |
 | D-002 | 2026-11-28 | Prisma 7 with the `@prisma/adapter-pg` driver adapter; the generated client lives in `api/src/generated/` and is not committed. | Prisma 7 requires an adapter and an explicit output path. Generating on install keeps the client in step with the schema. | Victor |
 | D-003 | 2026-11-28 | React is pinned to 18.3 and TypeScript to 5.9, although the Vite template now defaults to React 19 and TypeScript 7. | Annexure A.1 names React 18. typescript-eslint does not yet support TypeScript 7. | Victor |

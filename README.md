@@ -71,7 +71,9 @@ web/
   src/components/          React components
   src/lib/api.ts           calls to the API
 docs/
+  design.md                design document (data model, ledger, data load, targets, risks)
   decisions.md             decision log
+  team.md                  roles and module owners
   private/                 confidential client notes (git-ignored)
 docker-compose.yml         PostgreSQL and Redis for local development
 .github/workflows/ci.yml   CI

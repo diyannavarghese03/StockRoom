@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
 import { Server as SocketServer } from "socket.io";
 import { createApp } from "./app.js";
 import { loadEnv } from "./config/env.js";
@@ -10,8 +11,12 @@ const prisma = createPrisma(env.DATABASE_URL);
 const redis = createRedis(env.REDIS_URL);
 const corsOrigins = env.CORS_ORIGIN.split(",").map((origin) => origin.trim());
 
+// The built web app sits at web/dist, two folders up from api/dist/server.js.
+const webDir = env.WEB_DIST_DIR ?? fileURLToPath(new URL("../../web/dist", import.meta.url));
+
 const app = createApp({
   corsOrigins,
+  webDir,
   probes: {
     database: () => prisma.$queryRaw`SELECT 1`,
     redis: () => redis.ping(),

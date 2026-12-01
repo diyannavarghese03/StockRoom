@@ -1,0 +1,49 @@
+# Render Blueprint for the StockRoom staging environment.
+# Render reads this file when the repo is connected under New > Blueprint.
+# Secrets never go here: Render fills DATABASE_URL and REDIS_URL itself.
+services:
+  - type: web
+    name: stockroom-staging
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    # Dev dependencies are needed to build (TypeScript, Vite, Prisma CLI).
+    buildCommand: npm ci --include=dev && npm run build
+    # Apply any new database migrations, then start the API.
+    # The API also serves the built web app from web/dist.
+    startCommand: npm run db:deploy -w api && npm run start -w api
+    healthCheckPath: /api/v1/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: stockroom-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: stockroom-redis
+          property: connectionString
+
+  - type: keyvalue
+    name: stockroom-redis
+    plan: free
+    region: singapore
+    # Only Render services in this account may connect.
+    ipAllowList: []
+    # BullMQ needs Redis to keep every job rather than evict old keys.
+    maxmemoryPolicy: noeviction
+
+databases:
+  - name: stockroom-db
+    plan: free
+    region: singapore
+    databaseName: stockroom
+    user: stockroom
+    # No connections from the internet; only our Render services can reach it.
+    ipAllowList: []

@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 
 function isBodyParseError(err: unknown): boolean {
@@ -17,6 +19,11 @@ export interface AppDeps {
     redis: HealthProbe;
   };
   corsOrigins: string[];
+  /**
+   * Folder holding the built web app (web/dist). When set and built, the API
+   * also serves the website, so staging and production need one address only.
+   */
+  webDir?: string;
 }
 
 const PROBE_TIMEOUT_MS = 2000;
@@ -72,6 +79,36 @@ export function createApp(deps: AppDeps): Express {
   });
 
   app.use("/api", (_req, res) => {
+    res.status(404).json({ error: "not_found" });
+  });
+
+  const webIndex = deps.webDir ? path.join(deps.webDir, "index.html") : undefined;
+  if (deps.webDir && webIndex && existsSync(webIndex)) {
+    // Vite puts content-hashed files in /assets, so they never change and can be cached for good.
+    app.use(
+      "/assets",
+      express.static(path.join(deps.webDir, "assets"), { maxAge: "1y", immutable: true }),
+    );
+    // Everything else (index.html, favicon) must be checked again on every visit.
+    app.use(
+      express.static(deps.webDir, {
+        index: false,
+        setHeaders: (res) => res.setHeader("Cache-Control", "no-cache"),
+      }),
+    );
+    // A page address (no file extension) loads the web app, which shows the right screen.
+    app.use((req, res, next) => {
+      if ((req.method !== "GET" && req.method !== "HEAD") || path.extname(req.path) !== "") {
+        next();
+        return;
+      }
+      res.setHeader("Cache-Control", "no-cache");
+      res.sendFile(webIndex);
+    });
+  }
+
+  // Anything still unanswered is a JSON 404, so missing files never come back as a web page.
+  app.use((_req, res) => {
     res.status(404).json({ error: "not_found" });
   });
 

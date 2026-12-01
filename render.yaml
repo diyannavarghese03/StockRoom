@@ -14,7 +14,7 @@ services:
     # The API also serves the built web app from web/dist.
     startCommand: npm run db:deploy -w api && npm run start -w api
     healthCheckPath: /api/v1/health
-    autoDeploy: true
+    autoDeployTrigger: commit
     envVars:
       - key: NODE_VERSION
         value: "22"
@@ -45,3 +45,5 @@ databases:
     region: singapore
     databaseName: stockroom
     user: stockroom
+    # No connections from the internet; only our Render services can reach it.
+    ipAllowList: []

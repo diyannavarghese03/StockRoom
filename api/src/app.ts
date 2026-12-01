@@ -84,10 +84,21 @@ export function createApp(deps: AppDeps): Express {
 
   const webIndex = deps.webDir ? path.join(deps.webDir, "index.html") : undefined;
   if (deps.webDir && webIndex && existsSync(webIndex)) {
-    app.use(express.static(deps.webDir, { index: false, maxAge: "1h" }));
-    // Any other page address loads the web app, which shows the right screen.
+    // Vite puts content-hashed files in /assets, so they never change and can be cached for good.
+    app.use(
+      "/assets",
+      express.static(path.join(deps.webDir, "assets"), { maxAge: "1y", immutable: true }),
+    );
+    // Everything else (index.html, favicon) must be checked again on every visit.
+    app.use(
+      express.static(deps.webDir, {
+        index: false,
+        setHeaders: (res) => res.setHeader("Cache-Control", "no-cache"),
+      }),
+    );
+    // A page address (no file extension) loads the web app, which shows the right screen.
     app.use((req, res, next) => {
-      if (req.method !== "GET" && req.method !== "HEAD") {
+      if ((req.method !== "GET" && req.method !== "HEAD") || path.extname(req.path) !== "") {
         next();
         return;
       }
@@ -95,6 +106,11 @@ export function createApp(deps: AppDeps): Express {
       res.sendFile(webIndex);
     });
   }
+
+  // Anything still unanswered is a JSON 404, so missing files never come back as a web page.
+  app.use((_req, res) => {
+    res.status(404).json({ error: "not_found" });
+  });
 
   // Last in the chain: always answer in JSON and never leak a stack trace.
   app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {

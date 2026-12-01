@@ -29,7 +29,8 @@ nvm use                      # switches to Node 22 from .nvmrc
 npm install                  # installs api/ and web/
 cp api/.env.example api/.env
 docker compose up -d         # starts PostgreSQL and Redis
-npm run db:migrate -w api    # creates the database tables
+npx prisma validate --schema api/prisma/schema.prisma
+npm run db:migrate -w api    # creates or updates the database tables
 ```
 
 Then start the API and the web app, each in its own terminal:
@@ -55,6 +56,21 @@ npm run lint
 npm test          # API tests need `docker compose up -d` first
 npm run build
 ```
+
+## Prisma schema
+
+The database models are defined in [`api/prisma/schema.prisma`](api/prisma/schema.prisma).
+Prisma is configured to generate the API client in `api/src/generated/prisma`, and the datasource
+uses PostgreSQL.
+
+Use the following commands to validate the schema and apply local migrations:
+
+```bash
+npx prisma validate --schema api/prisma/schema.prisma
+npm run db:migrate -w api
+```
+
+Migration files are stored in [`api/prisma/migrations/`](api/prisma/migrations/).
 
 ## Staging on Render
 

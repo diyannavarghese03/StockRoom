@@ -16,5 +16,8 @@
     "lint": "npm run lint --workspaces",
     "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspaces"
+  },
+  "allowScripts": {
+    "prisma@7.10.1": true
   }
 }

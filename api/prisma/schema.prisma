@@ -1,6 +1,7 @@
 // StockRoom database schema.
 // The full data model comes from the approved design document (due 1 Dec).
-// Only the tenant root exists for now so migrations can run end to end.
+// Tenant root plus the first business tables: sites, locations, staff roles
+// and item variants.
 
 generator client {
   provider = "prisma-client"
@@ -18,4 +19,75 @@ model Company {
   name      String
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
+
+  sites        Site[]
+  locations    Location[]
+  staffRoles   StaffRole[]
+  itemVariants ItemVariant[]
+}
+
+/// A physical site (store, warehouse, yard) run by one company.
+model Site {
+  id        String   @id @default(uuid())
+  companyId String
+  name      String
+  address   String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  company   Company    @relation(fields: [companyId], references: [id])
+  locations Location[]
+
+  // Lets child tables point at (id, companyId) so a child can never
+  // reference a site that belongs to a different company.
+  @@unique([id, companyId])
+  @@unique([companyId, name])
+}
+
+/// A storage spot inside a site (aisle, rack, bin, yard bay).
+model Location {
+  id        String   @id @default(uuid())
+  companyId String
+  siteId    String
+  code      String
+  name      String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id])
+  // Composite key: the site must belong to the same company as the location.
+  site    Site    @relation(fields: [siteId, companyId], references: [id, companyId])
+
+  @@unique([siteId, code])
+  @@index([companyId])
+}
+
+/// A staff role defined by a company (for example manager, storekeeper).
+model StaffRole {
+  id          String   @id @default(uuid())
+  companyId   String
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@unique([companyId, name])
+}
+
+/// A sellable/stockable item variant, for example "Cement 50 kg bag".
+/// The item code is unique within a company, not globally, so two companies
+/// can use the same code.
+model ItemVariant {
+  id        String   @id @default(uuid())
+  companyId String
+  itemCode  String
+  name      String
+  unit      String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@unique([companyId, itemCode])
 }

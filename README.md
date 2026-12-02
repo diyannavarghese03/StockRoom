@@ -29,7 +29,8 @@ nvm use                      # switches to Node 22 from .nvmrc
 npm install                  # installs api/ and web/
 cp api/.env.example api/.env
 docker compose up -d         # starts PostgreSQL and Redis
-npm run db:migrate -w api    # creates the database tables
+npx prisma validate --schema api/prisma/schema.prisma
+npm run db:migrate -w api    # creates or updates the database tables
 ```
 
 Then start the API and the web app, each in its own terminal:
@@ -71,6 +72,21 @@ migrations (`prisma migrate deploy`) and then starts the API. Render checks
 
 The free plans sleep when unused, so the first request after a quiet spell can take up to a
 minute. Database and Redis addresses are filled in by Render; nothing secret is committed.
+
+### Prisma Schema
+
+The Prisma schema is the source of truth for the application's database models. Define and update
+models in [`api/prisma/schema.prisma`](api/prisma/schema.prisma). The schema configures PostgreSQL
+as the datasource and generates the Prisma client in `api/src/generated/prisma`.
+
+Validate the schema and apply local migrations with:
+
+```bash
+npx prisma validate --schema api/prisma/schema.prisma
+npm run db:migrate -w api
+```
+
+Migration files are stored in [`api/prisma/migrations/`](api/prisma/migrations/).
 
 ## Folder structure
 

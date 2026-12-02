@@ -88,6 +88,18 @@ npm run db:migrate -w api
 
 Migration files are stored in [`api/prisma/migrations/`](api/prisma/migrations/).
 
+#### Optional: Prisma Studio
+
+With `api/.env` configured and PostgreSQL running, start Prisma Studio from the API directory:
+
+```bash
+cd api
+npx prisma studio
+```
+
+Open the URL printed in the terminal to browse and edit the local database. Stop Prisma Studio
+with `Ctrl+C`.
+
 ## Folder structure
 
 ```

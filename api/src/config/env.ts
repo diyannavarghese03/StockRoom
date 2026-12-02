@@ -8,6 +8,9 @@ const EnvSchema = z.object({
   REDIS_URL: z.string().min(1, "REDIS_URL is required"),
   CORS_ORIGIN: z.string().default("http://localhost:5173"),
   WEB_DIST_DIR: z.string().min(1).optional(),
+  /** Folder for uploaded item files and folder for row reports (git-ignored). */
+  UPLOAD_DIR: z.string().min(1).default("uploads"),
+  REPORT_DIR: z.string().min(1).default("reports"),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

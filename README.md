@@ -104,6 +104,24 @@ render.yaml                staging services on Render
 - Never commit passwords or keys. Only `api/.env.example` is committed.
 - Record design decisions in `docs/decisions.md`.
 
+## Loading the client item file
+
+The item file loader runs as a BullMQ background job (design section 6). It reads the client's
+`.xlsx` export, applies the load rules in `api/src/modules/loader/rules.ts`, and writes a
+row-by-row CSV report: every row is `LOADED`, `CORRECTED` (with what changed or which
+quantities were held back) or `SKIPPED` (with the reason). Loading the same file twice gives
+the same report.
+
+```bash
+docker compose up -d
+npm run worker -w api                                   # terminal 1: the worker
+npm run load:items -w api -- /path/to/item-file.xlsx    # terminal 2: queue a load and wait
+```
+
+Reports go to `reports/` (git-ignored, because they contain client data). The client file
+itself is confidential: never commit it. Saving items and opening stock to the database is
+added once the item and ledger tables exist.
+
 ## Fixed API addresses
 
 The LogicVeda platform tests these automatically (BRD Annexure A.3). Do not rename them.

@@ -49,6 +49,8 @@ model Company {
   items          Item[]
   itemSourceKeys ItemSourceKey[]
   itemUnits      ItemUnit[]
+  transfers     Transfer[]
+  transferLines TransferLine[]
 }
 
 // ---------------------------------------------------------------------------
@@ -66,6 +68,8 @@ model Site {
   active         Boolean  @default(true)
 
   company   Company    @relation(fields: [companyId], references: [id])
+  transfersFrom Transfer[] @relation("TransferFrom")
+  transfersTo   Transfer[] @relation("TransferTo")
   locations Location[]
   userSites UserSite[]
 
@@ -85,6 +89,7 @@ model Location {
 
   company Company @relation(fields: [companyId], references: [id])
   site    Site    @relation(fields: [siteId, companyId], references: [id, companyId])
+  transitTransfers Transfer[]
 
   @@unique([id, companyId])
   @@unique([siteId, code])
@@ -104,6 +109,7 @@ model AppUser {
 
   company Company    @relation(fields: [companyId], references: [id])
   sites   UserSite[]
+  loadedTransfers Transfer[]
 
   @@unique([id, companyId])
   @@index([companyId])
@@ -207,6 +213,7 @@ model Item {
   baseUnitOf Unit            @relation(fields: [baseUnit], references: [code])
   units      ItemUnit[]
   sourceKeys ItemSourceKey[]
+  transferLines TransferLine[]
 
   @@unique([id, companyId])
   @@unique([companyId, code])
@@ -248,4 +255,62 @@ model ItemUnit {
   @@index([companyId])
   @@index([unitCode])
   @@map("item_unit")
+}
+enum TransferStatus {
+  IN_TRANSIT
+  SHORT_OPEN
+  CLOSED
+}
+
+model Transfer {
+  id                Int            @id @default(autoincrement())
+  companyId         String         @map("company_id")
+  number            String
+  fromSiteId        String         @map("from_site_id")
+  toSiteId          String         @map("to_site_id")
+  transitLocationId String         @unique @map("transit_location_id")
+  truckNo           String?        @map("truck_no")
+  driver            String?
+  loadedBy          String?        @map("loaded_by")
+  slipNo            String?        @map("slip_no")
+  status            TransferStatus @default(IN_TRANSIT)
+  weightOutKg       Decimal?       @map("weight_out_kg") @db.Decimal(14, 3)
+  weightInKg        Decimal?       @map("weight_in_kg") @db.Decimal(14, 3)
+  supervisorNote    String?        @map("supervisor_note")
+  dispatchedAt      DateTime       @default(now()) @map("dispatched_at")
+
+  company         Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  fromSite        Site     @relation("TransferFrom", fields: [fromSiteId,companyId], references: [id,companyId], onDelete: Restrict)
+  toSite          Site     @relation("TransferTo", fields: [toSiteId,companyId], references: [id,companyId], onDelete: Restrict)
+  transitLocation Location @relation(fields: [transitLocationId,companyId], references: [id,companyId], onDelete: Restrict)
+  loader          AppUser? @relation(fields: [loadedBy,companyId], references: [id,companyId], onDelete: Restrict)
+  lines           TransferLine[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, number])
+  @@index([companyId, status])
+  @@map("transfer")
+}
+
+model TransferLine {
+  id             Int         @id @default(autoincrement())
+  companyId      String      @map("company_id")
+  transferId     Int         @map("transfer_id")
+  itemId         String         @map("item_id")
+  // TODO: Uncomment when the StockGrade enum is added.
+  // grade       StockGrade  @default(GOOD)
+  lengthMm       Int?        @map("length_mm")
+  qty            Decimal     @db.Decimal(14, 3)
+  pieces         Int?
+  receivedQty    Decimal?    @map("received_qty") @db.Decimal(14, 3)
+  receivedPieces Int?        @map("received_pieces")
+  shortfallQty   Decimal? @map("shortfall_qty") @db.Decimal(14,3)
+  shortReason    String?  @map("short_reason")
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  transfer Transfer @relation(fields: [transferId,companyId], references: [id,companyId], onDelete: Restrict)
+  item     Item     @relation(fields: [itemId,companyId], references: [id,companyId], onDelete: Restrict)
+
+  @@index([companyId, transferId])
+  @@map("transfer_line")
 }

@@ -97,7 +97,7 @@ cd api
 npx prisma studio
 ```
 
-Open the URL printed in the terminal to browse and edit the local database. Stop Prisma Studio
+Open the URL printed in the terminal to browse and edit the local database. Stop Prisma Studiog
 with `Ctrl+C`.
 
 ## Folder structure

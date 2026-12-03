@@ -91,7 +91,7 @@ adapter, we keep layers 1 and 2 and the two-company test on every endpoint (risk
 All tables have `id uuid` and `created_at`. "Inactive" means `active = false`; nothing is deleted
 (rule 10).
 
-**Organisation** (owner: Nithiya)
+**Organisation** (owner: Diya)
 
 | Table | Main columns | Notes |
 |---|---|---|
@@ -101,7 +101,7 @@ All tables have `id uuid` and `created_at`. "Inactive" means `active = false`; n
 | `app_user` | company_id, name, login (unique across all companies), password_hash (argon2id), role, active | One login per person (R1). Switched off by `active = false` (R4) |
 | `user_site` | company_id, user_id, site_id | Sites where the user may act (R2). Everyone may view all sites |
 
-**Item master** (owner: Victor)
+**Item master** (owner: Diya)
 
 | Table | Main columns | Notes |
 |---|---|---|

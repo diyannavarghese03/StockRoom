@@ -300,3 +300,46 @@ ALTER TABLE "item"
   ADD CONSTRAINT item_length_positive CHECK (length_mm IS NULL OR length_mm > 0),
   ADD CONSTRAINT item_kg_per_m_positive CHECK (kg_per_m IS NULL OR kg_per_m > 0),
   ADD CONSTRAINT item_min_offcut_ok CHECK (min_offcut_mm IS NULL OR min_offcut_mm >= 0);
+  -- 1. Received quantity cannot exceed dispatched quantity
+ALTER TABLE transfer_line
+ADD CONSTRAINT transfer_line_received_lte_qty
+CHECK (received_qty IS NULL OR received_qty <= qty);
+
+-- 2. Received quantity cannot be negative
+ALTER TABLE transfer_line
+ADD CONSTRAINT transfer_line_received_gte_zero
+CHECK (received_qty IS NULL OR received_qty >= 0);
+
+-- 3. Received pieces cannot exceed dispatched pieces
+ALTER TABLE transfer_line
+ADD CONSTRAINT transfer_line_pieces_lte
+CHECK (
+    received_pieces IS NULL
+    OR pieces IS NULL
+    OR received_pieces <= pieces
+);
+
+-- 4. Transfer quantity must be positive
+ALTER TABLE transfer_line
+ADD CONSTRAINT transfer_line_qty_positive
+CHECK (qty > 0);
+
+-- 5. Source and destination sites must be different
+ALTER TABLE transfer
+ADD CONSTRAINT transfer_sites_differ
+CHECK (from_site_id <> to_site_id);
+
+-- 6. Shortfall quantity cannot be negative or exceed dispatched quantity
+ALTER TABLE transfer_line
+ADD CONSTRAINT transfer_line_shortfall_qty_valid
+CHECK (
+    shortfall_qty IS NULL
+    OR (shortfall_qty >= 0 AND shortfall_qty <= qty)
+);
+ALTER TABLE transfer_line
+ADD CONSTRAINT transfer_line_shortfall_reason_required
+CHECK (
+    shortfall_qty IS NULL
+    OR shortfall_qty = 0
+    OR NULLIF(TRIM(shortfall_reason), '') IS NOT NULL
+);

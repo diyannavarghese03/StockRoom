@@ -1,6 +1,11 @@
 // StockRoom database schema.
-// The full data model comes from the approved design document (due 1 Dec).
-// Only the tenant root exists for now so migrations can run end to end.
+// Organisation tables (company, site, location, app_user, user_site) and the
+// item master tables (category, brand, supplier, unit, item, item_source_key,
+// item_unit), as laid out in design.md.
+//
+// Tenant rule (BRD R3, Annexure A.2): every business record belongs to exactly
+// one company. Child tables point at their parent with (id, company_id), so a
+// row can never reference another company's record.
 
 generator client {
   provider = "prisma-client"
@@ -11,11 +16,357 @@ datasource db {
   provider = "postgresql"
 }
 
-/// A company using StockRoom. Every business record belongs to exactly one
-/// company, and one company can never read another's data (BRD R3, Annexure A.2).
+enum SiteKind {
+  YARD
+  SHOWROOM
+  TRANSIT
+}
+
+enum UserRole {
+  ADMINISTRATOR
+  YARD_SUPERVISOR
+  PURCHASE
+  SHOWROOM_MANAGER
+  SHOWROOM_STAFF
+  VIEWER
+}
+
+enum MovementType {
+  OPENING
+  RECEIPT
+  ISSUE
+  TRANSFER_OUT
+  TRANSFER_IN
+  TRANSFER_SHORT
+  CUT
+  REGRADE
+  DISPOSE
+  COUNT_ADJUST
+  REVERSAL
+}
+
+enum StockGrade {
+  GOOD
+  SECONDS
+  SCRAP
+}
+
+/// A company using StockRoom. Already exists in the first migration, so it is
+/// left exactly as it was apart from its new relations.
 model Company {
   id        String   @id @default(uuid())
   name      String
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
+
+  sites          Site[]
+  locations      Location[]
+  users          AppUser[]
+  userSites      UserSite[]
+  categories     Category[]
+  brands         Brand[]
+  suppliers      Supplier[]
+  items          Item[]
+  itemSourceKeys ItemSourceKey[]
+  itemUnits      ItemUnit[]
+  movements      Movement[]
+  movementLines  MovementLine[]
+  stockBalances  StockBalance[]
+}
+
+// ---------------------------------------------------------------------------
+// Organisation
+// ---------------------------------------------------------------------------
+
+/// A yard, a showroom, or the TRANSIT site that holds stock on trucks (R19).
+model Site {
+  id             String   @id @default(uuid())
+  companyId      String   @map("company_id")
+  code           String
+  name           String
+  kind           SiteKind
+  hasWeighbridge Boolean  @default(false) @map("has_weighbridge")
+  active         Boolean  @default(true)
+
+  company   Company    @relation(fields: [companyId], references: [id])
+  locations Location[]
+  userSites UserSite[]
+  movementLines MovementLine[]
+  stockBalances StockBalance[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, code])
+  @@map("site")
+}
+
+/// A bay, rack, godown, or a transfer number inside the TRANSIT site (R23).
+/// Every site gets a default location with code MAIN.
+model Location {
+  id        String  @id @default(uuid())
+  companyId String  @map("company_id")
+  siteId    String  @map("site_id")
+  code      String
+  active    Boolean @default(true)
+
+  company Company @relation(fields: [companyId], references: [id])
+  site    Site    @relation(fields: [siteId, companyId], references: [id, companyId])
+  movementLines MovementLine[]
+  stockBalances StockBalance[]
+
+  @@unique([id, companyId])
+  @@unique([siteId, code])
+  @@index([companyId])
+  @@map("location")
+}
+
+/// One login per person (R1). Switched off with active = false (R4).
+model AppUser {
+  id           String   @id @default(uuid())
+  companyId    String   @map("company_id")
+  name         String
+  login        String   @unique // unique across all companies
+  passwordHash String   @map("password_hash") // argon2id hash, never the password
+  role         UserRole
+  active       Boolean  @default(true)
+
+  company Company    @relation(fields: [companyId], references: [id])
+  sites   UserSite[]
+  movements         Movement[] @relation("MovementActor")
+  approvedMovements Movement[] @relation("MovementApprover")
+
+  @@unique([id, companyId])
+  @@index([companyId])
+  @@map("app_user")
+}
+
+/// Sites where a user may act (R2). Everyone may view all sites.
+model UserSite {
+  companyId String @map("company_id")
+  userId    String @map("user_id")
+  siteId    String @map("site_id")
+
+  company Company @relation(fields: [companyId], references: [id])
+  user    AppUser @relation(fields: [userId, companyId], references: [id, companyId])
+  site    Site    @relation(fields: [siteId, companyId], references: [id, companyId])
+
+  @@id([userId, siteId])
+  @@index([siteId])
+  @@index([companyId])
+  @@map("user_site")
+}
+
+// ---------------------------------------------------------------------------
+// Item master
+// ---------------------------------------------------------------------------
+
+/// The cleaned groups from the item file (about 10).
+model Category {
+  id        String @id @default(uuid())
+  companyId String @map("company_id")
+  name      String
+
+  company Company @relation(fields: [companyId], references: [id])
+  items   Item[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, name])
+  @@map("category")
+}
+
+/// Cleaned brand names; the spellings in the file map to one row.
+model Brand {
+  id        String @id @default(uuid())
+  companyId String @map("company_id")
+  name      String
+
+  company Company @relation(fields: [companyId], references: [id])
+  items   Item[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, name])
+  @@map("brand")
+}
+
+/// Cleaned supplier names; the spellings in the file map to one row.
+model Supplier {
+  id        String @id @default(uuid())
+  companyId String @map("company_id")
+  name      String
+
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@unique([id, companyId])
+  @@unique([companyId, name])
+  @@map("supplier")
+}
+
+/// Units shared by all companies (KG, PCS, M, BAG, BOX, BDL, SQFT, LTR, ...).
+/// File spellings such as NOS, Nos. and PCS map to one code.
+model Unit {
+  code String @id
+  name String
+
+  items     Item[]
+  itemUnits ItemUnit[]
+
+  @@map("unit")
+}
+
+/// An item (R5, R8). The code is unique within a company, so two companies can
+/// use the same code. hsn is text so leading zeros survive.
+model Item {
+  id           String   @id @default(uuid())
+  companyId    String   @map("company_id")
+  code         String
+  name         String
+  categoryId   String   @map("category_id")
+  brandId      String   @map("brand_id")
+  sizeGrade    String?  @map("size_grade")
+  hsn          String?
+  baseUnit     String   @map("base_unit")
+  lengthMm     Int?     @map("length_mm") // set for bars and pipes
+  kgPerM       Decimal? @map("kg_per_m") @db.Decimal(18, 6)
+  minOffcutMm  Int?     @map("min_offcut_mm")
+  tracksPieces Boolean  @default(false) @map("tracks_pieces")
+  active       Boolean  @default(true)
+
+  company    Company         @relation(fields: [companyId], references: [id])
+  category   Category        @relation(fields: [categoryId, companyId], references: [id, companyId])
+  brand      Brand           @relation(fields: [brandId, companyId], references: [id, companyId])
+  baseUnitOf Unit            @relation(fields: [baseUnit], references: [code])
+  units      ItemUnit[]
+  sourceKeys ItemSourceKey[]
+  movementLines MovementLine[]
+  stockBalances StockBalance[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, code])
+  @@index([categoryId])
+  @@index([brandId])
+  @@map("item")
+}
+
+/// Links each name-and-brand spelling in the item file to one item, so
+/// reloading the file finds the same items (R40).
+model ItemSourceKey {
+  companyId String @map("company_id")
+  sourceKey String @map("source_key")
+  itemId    String @map("item_id")
+
+  company Company @relation(fields: [companyId], references: [id])
+  item    Item    @relation(fields: [itemId, companyId], references: [id, companyId])
+
+  @@id([companyId, sourceKey])
+  @@index([itemId])
+  @@map("item_source_key")
+}
+
+/// Other units of an item (R6). "Base units per this unit", e.g. cement BAG =
+/// 50 kg. For items that track pieces, the unit is defined in pieces instead
+/// (BDL = 10 pieces). Per item, so brands can differ.
+model ItemUnit {
+  companyId     String   @map("company_id")
+  itemId        String   @map("item_id")
+  unitCode      String   @map("unit_code")
+  basePerUnit   Decimal? @map("base_per_unit") @db.Decimal(18, 6)
+  piecesPerUnit Int?     @map("pieces_per_unit")
+
+  company Company @relation(fields: [companyId], references: [id])
+  item    Item    @relation(fields: [itemId, companyId], references: [id, companyId])
+  unit    Unit    @relation(fields: [unitCode], references: [code])
+
+  @@id([itemId, unitCode])
+  @@index([companyId])
+  @@index([unitCode])
+  @@map("item_unit")
+}
+
+// ---------------------------------------------------------------------------
+// Stock movement ledger (Module 3 — Nithiya)
+// ---------------------------------------------------------------------------
+
+/// One stock-changing business event. Append-only: never updated or deleted.
+/// Corrections use a REVERSAL movement referencing the original via reversesId.
+model Movement {
+  id             String       @id @default(uuid())
+  seq            BigInt       @default(autoincrement())
+  companyId      String       @map("company_id")
+  type           MovementType
+  reference      String?
+  idempotencyKey String?      @map("idempotency_key")
+  /// Optional reason code stored as text until the fixed BRD rule 9 ReasonCode enum is confirmed.
+  reasonCode     String?      @map("reason_code")
+  note           String?
+  userId         String       @map("user_id")
+  approvedBy     String?      @map("approved_by")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  reversesId     String?      @unique @map("reverses_id")
+
+  company    Company        @relation(fields: [companyId], references: [id])
+  actor      AppUser        @relation("MovementActor", fields: [userId, companyId], references: [id, companyId])
+  approver   AppUser?       @relation("MovementApprover", fields: [approvedBy, companyId], references: [id, companyId])
+  reverses   Movement?      @relation("MovementReversal", fields: [reversesId, companyId], references: [id, companyId])
+  reversedBy Movement?      @relation("MovementReversal")
+  lines      MovementLine[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, idempotencyKey])
+  @@unique([reversesId, companyId])
+  @@index([companyId, createdAt])
+  @@index([companyId, seq])
+  @@index([userId])
+  @@map("movement")
+}
+
+/// Signed quantity line inside a movement. Positive increases stock, negative decreases stock.
+model MovementLine {
+  id         String     @id @default(uuid())
+  companyId  String     @map("company_id")
+  movementId String     @map("movement_id")
+  itemId     String     @map("item_id")
+  siteId     String     @map("site_id")
+  locationId String     @map("location_id")
+  grade      StockGrade @default(GOOD)
+  lengthMm   Int        @default(0) @map("length_mm")
+  qty        Decimal    @db.Decimal(18, 3)
+  pieces     Int?
+  unitCost   Decimal?   @map("unit_cost") @db.Decimal(14, 4)
+
+  company  Company  @relation(fields: [companyId], references: [id])
+  movement Movement @relation(fields: [movementId, companyId], references: [id, companyId])
+  item     Item     @relation(fields: [itemId, companyId], references: [id, companyId])
+  site     Site     @relation(fields: [siteId, companyId], references: [id, companyId])
+  location Location @relation(fields: [locationId, companyId], references: [id, companyId])
+
+  @@index([companyId, itemId, siteId, locationId, grade, lengthMm])
+  @@index([movementId])
+  @@index([companyId, itemId, siteId])
+  @@map("movement_line")
+}
+
+/// Current stock balance per bucket (company + item + site + location + grade + length).
+/// Maintained transactionally with movement/movement_line; ledger SUM(qty) remains the source of truth.
+/// Note: costValue is omitted until its decimal precision (design.md 11.2) is confirmed.
+model StockBalance {
+  id           String     @id @default(uuid())
+  companyId    String     @map("company_id")
+  itemId       String     @map("item_id")
+  siteId       String     @map("site_id")
+  locationId   String     @map("location_id")
+  grade        StockGrade @default(GOOD)
+  lengthMm     Int        @default(0) @map("length_mm")
+  tracksPieces Boolean    @default(false) @map("tracks_pieces")
+  qty          Decimal    @default(0) @db.Decimal(18, 3)
+  pieces       Int        @default(0)
+  version      Int        @default(0)
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  company  Company  @relation(fields: [companyId], references: [id])
+  item     Item     @relation(fields: [itemId, companyId], references: [id, companyId])
+  site     Site     @relation(fields: [siteId, companyId], references: [id, companyId])
+  location Location @relation(fields: [locationId, companyId], references: [id, companyId])
+
+  @@unique([companyId, itemId, siteId, locationId, grade, lengthMm])
+  @@index([companyId, itemId, siteId])
+  @@map("stock_balance")
 }

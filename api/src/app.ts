@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
+import { createAuthRouter, type AuthRouterDeps } from "./modules/auth/routes.js";
+import { createLedgerRouter, type LedgerRouterDeps } from "./modules/ledger/routes.js";
 
 function isBodyParseError(err: unknown): boolean {
   return (
@@ -24,6 +26,10 @@ export interface AppDeps {
    * also serves the website, so staging and production need one address only.
    */
   webDir?: string;
+  /** Optional Module 1 Authentication router dependencies. */
+  auth?: AuthRouterDeps;
+  /** Optional Stock Movement Ledger router dependencies. */
+  ledger?: LedgerRouterDeps;
 }
 
 const PROBE_TIMEOUT_MS = 2000;
@@ -53,7 +59,7 @@ export function createApp(deps: AppDeps): Express {
     if (origin && deps.corsOrigins.includes(origin)) {
       res.setHeader("Access-Control-Allow-Origin", origin);
       res.setHeader("Vary", "Origin");
-      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key");
       res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     }
     if (req.method === "OPTIONS") {
@@ -77,6 +83,14 @@ export function createApp(deps: AppDeps): Express {
       time: new Date().toISOString(),
     });
   });
+
+  if (deps.auth) {
+    app.use("/api/v1", createAuthRouter(deps.auth));
+  }
+
+  if (deps.ledger) {
+    app.use("/api/v1", createLedgerRouter(deps.ledger));
+  }
 
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "not_found" });

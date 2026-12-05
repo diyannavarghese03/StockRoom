@@ -300,4 +300,4 @@ ALTER TABLE "item"
   ADD CONSTRAINT item_length_positive CHECK (length_mm IS NULL OR length_mm > 0),
   ADD CONSTRAINT item_kg_per_m_positive CHECK (kg_per_m IS NULL OR kg_per_m > 0),
   ADD CONSTRAINT item_min_offcut_ok CHECK (min_offcut_mm IS NULL OR min_offcut_mm >= 0);
-  
+    

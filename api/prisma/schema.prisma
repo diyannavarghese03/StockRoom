@@ -51,6 +51,8 @@ model Company {
   itemUnits      ItemUnit[]
   transfers     Transfer[]
   transferLines TransferLine[]
+  counts     Count[]
+  countlines CountLine[]
 }
 
 // ---------------------------------------------------------------------------
@@ -72,6 +74,7 @@ model Site {
   transfersTo   Transfer[] @relation("TransferTo")
   locations Location[]
   userSites UserSite[]
+  Count     Count[]
 
   @@unique([id, companyId])
   @@unique([companyId, code])
@@ -90,6 +93,7 @@ model Location {
   company Company @relation(fields: [companyId], references: [id])
   site    Site    @relation(fields: [siteId, companyId], references: [id, companyId])
   transitTransfers Transfer[]
+  CountLines CountLine[]
 
   @@unique([id, companyId])
   @@unique([siteId, code])
@@ -109,6 +113,8 @@ model AppUser {
 
   company Company    @relation(fields: [companyId], references: [id])
   sites   UserSite[]
+  countsCounted  Count[] @relation("CountCounter")
+  countsApproved Count[] @relation("CountApprover")
   loadedTransfers Transfer[]
 
   @@unique([id, companyId])
@@ -214,6 +220,7 @@ model Item {
   units      ItemUnit[]
   sourceKeys ItemSourceKey[]
   transferLines TransferLine[]
+  CountLines CountLine[]
 
   @@unique([id, companyId])
   @@unique([companyId, code])
@@ -313,4 +320,70 @@ model TransferLine {
 
   @@index([companyId, transferId])
   @@map("transfer_line")
+}
+enum CountStatus {
+  OPEN
+  SUBMITTED
+  APPROVED
+  REJECTED
+  POSTED
+}
+enum CountScope {
+  LOCATION
+  CATEGORY
+}
+model Count {
+  id             String      @id @default(uuid())
+  companyId      String  @map("company_id")
+  siteId         String   @map("site_id")
+
+  scope          CountScope
+  status         CountStatus @default(OPEN)
+
+  countedBy      String @map("counted_by")
+  approvedBy     String? @map("approved_by")
+
+  createdAt      DateTime    @default(now()) @map("created_at")
+  submittedAt    DateTime? @map("submitted_at")
+  approvedAt     DateTime? @map("approved_at")
+  postedAt       DateTime? @map("posted_at")
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  site     Site     @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  counter  AppUser  @relation("CountCounter", fields: [countedBy, companyId], references: [id, companyId], onDelete: Restrict)
+  approver AppUser? @relation("CountApprover", fields: [approvedBy, companyId], references: [id, companyId], onDelete: Restrict)
+  lines    CountLine[]
+  
+  @@unique([id, companyId])
+  @@index([companyId, siteId, status])
+  @@map("count")
+}
+model CountLine {
+  id              String           @id @default(uuid())
+  companyId       String @map("company_id")
+  countId         String @map("count_id")
+  itemId          String @map("item_id")
+  locationId      String @map("location_id")
+// TODO: Uncomment when the StockGrade enum is added.
+  // grade       StockGrade  @default(GOOD)
+  // grade           StockGrade
+  lengthMm        Decimal? @map("length_mm")         @db.Decimal(10, 2)
+
+  expectedQty     Decimal @map("expected_qty")         @db.Decimal(18, 3)
+  countedQty      Decimal? @map("counted_qty")        @db.Decimal(18, 3)
+
+  expectedPieces  Int? @map("expected_pieces")
+  countedPieces   Int? @map("counted_pieces")
+
+  countedAt       DateTime? @map("counted_at")
+  // reasonCode      CountReasonCode? @map("reason_code")
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  count    Count    @relation(fields: [countId, companyId], references: [id, companyId], onDelete: Restrict)
+  item     Item     @relation(fields: [itemId, companyId], references: [id, companyId], onDelete: Restrict)
+  location Location @relation(fields: [locationId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@index([companyId, countId])
+  @@index([itemId, locationId])
+  @@map("count_line")
 }

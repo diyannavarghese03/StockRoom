@@ -14,3 +14,7 @@ api/src/generated/
 
 # Client material marked confidential (BRD, questions). Keep it local.
 docs/private/
+
+# Row reports from item file loads (contain client data)
+reports/
+uploads/

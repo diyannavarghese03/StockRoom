@@ -45,6 +45,7 @@ const app = createApp({
       expiresIn: env.JWT_EXPIRES_IN,
     },
   },
+  items: { prisma: appPrisma, authenticate },
   ledger: {
     prisma: appPrisma,
     authenticate,

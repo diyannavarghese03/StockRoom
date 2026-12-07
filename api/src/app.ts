@@ -3,6 +3,7 @@ import path from "node:path";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import { createAuthRouter, type AuthRouterDeps } from "./modules/auth/routes.js";
 import { createLedgerRouter, type LedgerRouterDeps } from "./modules/ledger/routes.js";
+import { createItemsRouter, type ItemsRouterDeps } from "./modules/items/routes.js";
 
 function isBodyParseError(err: unknown): boolean {
   return (
@@ -30,6 +31,8 @@ export interface AppDeps {
   auth?: AuthRouterDeps;
   /** Optional Stock Movement Ledger router dependencies. */
   ledger?: LedgerRouterDeps;
+  /** Optional read-only item master routes for the web app. */
+  items?: ItemsRouterDeps;
   /**
    * Number of reverse proxies in front of the API (Express "trust proxy"). Render has one,
    * so the login rate limit sees the caller's IP rather than the proxy's. Leave unset when
@@ -93,6 +96,11 @@ export function createApp(deps: AppDeps): Express {
 
   if (deps.auth) {
     app.use("/api/v1", createAuthRouter(deps.auth));
+  }
+
+  // Mounted before the ledger router, whose auth check applies to every /api/v1 path after it.
+  if (deps.items) {
+    app.use("/api/v1", createItemsRouter(deps.items));
   }
 
   if (deps.ledger) {

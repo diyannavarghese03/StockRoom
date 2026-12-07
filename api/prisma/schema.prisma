@@ -6,6 +6,13 @@
 // Tenant rule (BRD R3, Annexure A.2): every business record belongs to exactly
 // one company. Child tables point at their parent with (id, company_id), so a
 // row can never reference another company's record.
+// Organisation tables (company, site, location, app_user, user_site) and the
+// item master tables (category, brand, supplier, unit, item, item_source_key,
+// item_unit), as laid out in design.md.
+//
+// Tenant rule (BRD R3, Annexure A.2): every business record belongs to exactly
+// one company. Child tables point at their parent with (id, company_id), so a
+// row can never reference another company's record.
 
 generator client {
   provider = "prisma-client"
@@ -31,6 +38,26 @@ enum UserRole {
   VIEWER
 }
 
+enum MovementType {
+  OPENING
+  RECEIPT
+  ISSUE
+  TRANSFER_OUT
+  TRANSFER_IN
+  TRANSFER_SHORT
+  CUT
+  REGRADE
+  DISPOSE
+  COUNT_ADJUST
+  REVERSAL
+}
+
+enum StockGrade {
+  GOOD
+  SECONDS
+  SCRAP
+}
+
 /// A company using StockRoom. Already exists in the first migration, so it is
 /// left exactly as it was apart from its new relations.
 model Company {
@@ -49,10 +76,13 @@ model Company {
   items          Item[]
   itemSourceKeys ItemSourceKey[]
   itemUnits      ItemUnit[]
-  transfers     Transfer[]
-  transferLines TransferLine[]
-  counts     Count[]
-  countlines CountLine[]
+  movements      Movement[]
+  movementLines  MovementLine[]
+  stockBalances  StockBalance[]
+  transfers      Transfer[]
+  transferLines  TransferLine[]
+  counts         Count[]
+  countLines     CountLine[]
 }
 
 // ---------------------------------------------------------------------------
@@ -70,11 +100,13 @@ model Site {
   active         Boolean  @default(true)
 
   company   Company    @relation(fields: [companyId], references: [id])
-  transfersFrom Transfer[] @relation("TransferFrom")
-  transfersTo   Transfer[] @relation("TransferTo")
   locations Location[]
   userSites UserSite[]
-  Count     Count[]
+  movementLines MovementLine[]
+  stockBalances StockBalance[]
+  transfersFrom Transfer[] @relation("TransferFrom")
+  transfersTo   Transfer[] @relation("TransferTo")
+  counts        Count[]
 
   @@unique([id, companyId])
   @@unique([companyId, code])
@@ -92,8 +124,10 @@ model Location {
 
   company Company @relation(fields: [companyId], references: [id])
   site    Site    @relation(fields: [siteId, companyId], references: [id, companyId])
+  movementLines MovementLine[]
+  stockBalances StockBalance[]
   transitTransfers Transfer[]
-  CountLines CountLine[]
+  countLines       CountLine[]
 
   @@unique([id, companyId])
   @@unique([siteId, code])
@@ -113,9 +147,11 @@ model AppUser {
 
   company Company    @relation(fields: [companyId], references: [id])
   sites   UserSite[]
-  countsCounted  Count[] @relation("CountCounter")
-  countsApproved Count[] @relation("CountApprover")
-  loadedTransfers Transfer[]
+  movements         Movement[] @relation("MovementActor")
+  approvedMovements Movement[] @relation("MovementApprover")
+  countsCounted     Count[]    @relation("CountCounter")
+  countsApproved    Count[]    @relation("CountApprover")
+  loadedTransfers   Transfer[]
 
   @@unique([id, companyId])
   @@index([companyId])
@@ -219,8 +255,10 @@ model Item {
   baseUnitOf Unit            @relation(fields: [baseUnit], references: [code])
   units      ItemUnit[]
   sourceKeys ItemSourceKey[]
+  movementLines MovementLine[]
+  stockBalances StockBalance[]
   transferLines TransferLine[]
-  CountLines CountLine[]
+  countLines    CountLine[]
 
   @@unique([id, companyId])
   @@unique([companyId, code])
@@ -262,6 +300,96 @@ model ItemUnit {
   @@index([companyId])
   @@index([unitCode])
   @@map("item_unit")
+}
+
+// ---------------------------------------------------------------------------
+// Stock movement ledger (Module 3 — Nithiya)
+// ---------------------------------------------------------------------------
+
+/// One stock-changing business event. Append-only: never updated or deleted.
+/// Corrections use a REVERSAL movement referencing the original via reversesId.
+model Movement {
+  id             String       @id @default(uuid())
+  seq            BigInt       @default(autoincrement())
+  companyId      String       @map("company_id")
+  type           MovementType
+  reference      String?
+  idempotencyKey String?      @map("idempotency_key")
+  /// Optional reason code stored as text until the fixed BRD rule 9 ReasonCode enum is confirmed.
+  reasonCode     String?      @map("reason_code")
+  note           String?
+  userId         String       @map("user_id")
+  approvedBy     String?      @map("approved_by")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  reversesId     String?      @unique @map("reverses_id")
+
+  company    Company        @relation(fields: [companyId], references: [id])
+  actor      AppUser        @relation("MovementActor", fields: [userId, companyId], references: [id, companyId])
+  approver   AppUser?       @relation("MovementApprover", fields: [approvedBy, companyId], references: [id, companyId])
+  reverses   Movement?      @relation("MovementReversal", fields: [reversesId, companyId], references: [id, companyId])
+  reversedBy Movement?      @relation("MovementReversal")
+  lines      MovementLine[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, idempotencyKey])
+  @@unique([reversesId, companyId])
+  @@index([companyId, createdAt])
+  @@index([companyId, seq])
+  @@index([userId])
+  @@map("movement")
+}
+
+/// Signed quantity line inside a movement. Positive increases stock, negative decreases stock.
+model MovementLine {
+  id         String     @id @default(uuid())
+  companyId  String     @map("company_id")
+  movementId String     @map("movement_id")
+  itemId     String     @map("item_id")
+  siteId     String     @map("site_id")
+  locationId String     @map("location_id")
+  grade      StockGrade @default(GOOD)
+  lengthMm   Int        @default(0) @map("length_mm")
+  qty        Decimal    @db.Decimal(18, 3)
+  pieces     Int?
+  unitCost   Decimal?   @map("unit_cost") @db.Decimal(14, 4)
+
+  company  Company  @relation(fields: [companyId], references: [id])
+  movement Movement @relation(fields: [movementId, companyId], references: [id, companyId])
+  item     Item     @relation(fields: [itemId, companyId], references: [id, companyId])
+  site     Site     @relation(fields: [siteId, companyId], references: [id, companyId])
+  location Location @relation(fields: [locationId, companyId], references: [id, companyId])
+
+  @@index([companyId, itemId, siteId, locationId, grade, lengthMm])
+  @@index([movementId])
+  @@index([companyId, itemId, siteId])
+  @@map("movement_line")
+}
+
+/// Current stock balance per bucket (company + item + site + location + grade + length).
+/// Maintained transactionally with movement/movement_line; ledger SUM(qty) remains the source of truth.
+/// Note: costValue is omitted until its decimal precision (design.md 11.2) is confirmed.
+model StockBalance {
+  id           String     @id @default(uuid())
+  companyId    String     @map("company_id")
+  itemId       String     @map("item_id")
+  siteId       String     @map("site_id")
+  locationId   String     @map("location_id")
+  grade        StockGrade @default(GOOD)
+  lengthMm     Int        @default(0) @map("length_mm")
+  tracksPieces Boolean    @default(false) @map("tracks_pieces")
+  qty          Decimal    @default(0) @db.Decimal(18, 3)
+  pieces       Int        @default(0)
+  version      Int        @default(0)
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  company  Company  @relation(fields: [companyId], references: [id])
+  item     Item     @relation(fields: [itemId, companyId], references: [id, companyId])
+  site     Site     @relation(fields: [siteId, companyId], references: [id, companyId])
+  location Location @relation(fields: [locationId, companyId], references: [id, companyId])
+
+  @@unique([companyId, itemId, siteId, locationId, grade, lengthMm])
+  @@index([companyId, itemId, siteId])
+  @@map("stock_balance")
 }
 enum TransferStatus {
   IN_TRANSIT

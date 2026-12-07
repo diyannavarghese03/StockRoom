@@ -83,10 +83,6 @@ model Company {
   movements      Movement[]
   movementLines  MovementLine[]
   stockBalances  StockBalance[]
-  transfers      Transfer[]
-  transferLines  TransferLine[]
-  counts         Count[]
-  countLines     CountLine[]
 }
 
 // ---------------------------------------------------------------------------
@@ -111,9 +107,6 @@ model Site {
   Count         Count[]
   movementLines MovementLine[]
   stockBalances StockBalance[]
-  transfersFrom Transfer[]     @relation("TransferFrom")
-  transfersTo   Transfer[]     @relation("TransferTo")
-  counts        Count[]
 
   @@unique([id, companyId])
   @@unique([companyId, code])
@@ -159,9 +152,7 @@ model AppUser {
   loadedTransfers   Transfer[]
   movements         Movement[] @relation("MovementActor")
   approvedMovements Movement[] @relation("MovementApprover")
-  countsCounted     Count[]    @relation("CountCounter")
-  countsApproved    Count[]    @relation("CountApprover")
-  loadedTransfers   Transfer[]
+  
 
   @@unique([id, companyId])
   @@index([companyId])
@@ -269,8 +260,6 @@ model Item {
   CountLines    CountLine[]
   movementLines MovementLine[]
   stockBalances StockBalance[]
-  transferLines TransferLine[]
-  countLines    CountLine[]
 
   @@unique([id, companyId])
   @@unique([companyId, code])
@@ -319,6 +308,9 @@ enum TransferStatus {
   SHORT_OPEN
   CLOSED
 }
+// ---------------------------------------------------------------------------
+// Transfer and Count schema -module 3 Diya
+//---------------------------------------------------------------------------
 
 model Transfer {
   id                Int            @id @default(autoincrement())
@@ -356,7 +348,7 @@ model TransferLine {
   transferId     Int      @map("transfer_id")
   itemId         String   @map("item_id")
   // TODO: Uncomment when the StockGrade enum is added.
-  // grade       StockGrade  @default(GOOD)
+  grade       StockGrade  @default(GOOD)
   lengthMm       Int?     @map("length_mm")
   qty            Decimal  @db.Decimal(14, 3)
   pieces         Int?
@@ -420,7 +412,7 @@ model CountLine {
   itemId     String   @map("item_id")
   locationId String   @map("location_id")
   // TODO: Uncomment when the StockGrade enum is added.
-  // grade       StockGrade  @default(GOOD)
+  grade       StockGrade  @default(GOOD)
   // grade           StockGrade
   lengthMm   Decimal? @map("length_mm") @db.Decimal(10, 2)
 

@@ -210,4 +210,51 @@ describe("App", () => {
     render(<App />);
     await waitFor(() => expect(window.location.search).toBe(""));
   });
+
+  it("keeps focus inside the phone menu drawer while it is open", async () => {
+    signedInAs("ADMINISTRATOR");
+    api();
+    render(<App />);
+    await screen.findByText("Items by group");
+    const menu = screen.getByRole("button", { name: "Open menu" });
+    const pageArea = document.querySelector(".layout-main")!;
+
+    fireEvent.click(menu);
+    const drawer = screen.getByRole("dialog", { name: "Main menu" });
+    expect(drawer).toHaveAttribute("aria-modal", "true");
+    expect(pageArea).toHaveAttribute("inert");
+    expect(document.querySelector(".skip-link")).toHaveAttribute("inert");
+    expect(within(drawer).getByRole("link", { name: "Overview" })).toHaveFocus();
+
+    // Tab from the last control wraps to the menu (close) button, and Shift+Tab wraps back.
+    const signOut = within(drawer).getByRole("button", { name: "Sign out" });
+    signOut.focus();
+    fireEvent.keyDown(signOut, { key: "Tab" });
+    expect(screen.getByRole("button", { name: "Close menu" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey: true });
+    expect(signOut).toHaveFocus();
+
+    // Focus that somehow lands behind the drawer is pulled back in on the next Tab.
+    (document.querySelector("#main") as HTMLElement).focus();
+    fireEvent.keyDown(document.activeElement!, { key: "Tab" });
+    expect(screen.getByRole("button", { name: "Close menu" })).toHaveFocus();
+
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(pageArea).not.toHaveAttribute("inert");
+    expect(screen.getByRole("button", { name: "Open menu" })).toHaveFocus();
+  });
+
+  it("frees the page when a link in the drawer opens another page", async () => {
+    signedInAs("ADMINISTRATOR");
+    api();
+    render(<App />);
+    await screen.findByText("Items by group");
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("link", { name: "Items" }));
+    expect(await screen.findByText("TMT Bar 12mm")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.querySelector(".layout-main")).not.toHaveAttribute("inert");
+    expect(document.querySelector("#main")).toHaveFocus();
+  });
 });

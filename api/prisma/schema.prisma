@@ -340,7 +340,7 @@ model Count {
   scope          CountScope
   status         CountStatus @default(OPEN)
 
-  countedBy      String @map("counted_by")
+  countedBy      String? @map("counted_by")
   approvedBy     String? @map("approved_by")
 
   createdAt      DateTime    @default(now()) @map("created_at")
@@ -369,7 +369,7 @@ model CountLine {
   // grade           StockGrade
   lengthMm        Decimal? @map("length_mm")         @db.Decimal(10, 2)
 
-  expectedQty     Decimal @map("expected_qty")         @db.Decimal(18, 3)
+  expectedQty     Decimal? @map("expected_qty")         @db.Decimal(18, 3)
   countedQty      Decimal? @map("counted_qty")        @db.Decimal(18, 3)
 
   expectedPieces  Int? @map("expected_pieces")

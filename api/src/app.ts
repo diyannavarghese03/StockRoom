@@ -4,6 +4,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import { createAuthRouter, type AuthRouterDeps } from "./modules/auth/routes.js";
 import { createLedgerRouter, type LedgerRouterDeps } from "./modules/ledger/routes.js";
 import { createItemsRouter, type ItemsRouterDeps } from "./modules/items/routes.js";
+import { createImportsRouter, type ImportsRouterDeps } from "./modules/loader/routes.js";
 
 function isBodyParseError(err: unknown): boolean {
   return (
@@ -33,6 +34,8 @@ export interface AppDeps {
   ledger?: LedgerRouterDeps;
   /** Optional read-only item master routes for the web app. */
   items?: ItemsRouterDeps;
+  /** Optional item file upload for Administrators (design section 6). */
+  imports?: ImportsRouterDeps;
   /**
    * Number of reverse proxies in front of the API (Express "trust proxy"). Render has one,
    * so the login rate limit sees the caller's IP rather than the proxy's. Leave unset when
@@ -103,6 +106,10 @@ export function createApp(deps: AppDeps): Express {
     app.use("/api/v1", createItemsRouter(deps.items));
   }
 
+  if (deps.imports) {
+    app.use("/api/v1", createImportsRouter(deps.imports));
+  }
+
   if (deps.ledger) {
     app.use("/api/v1", createLedgerRouter(deps.ledger));
   }
@@ -149,6 +156,12 @@ export function createApp(deps: AppDeps): Express {
     }
     if (isBodyParseError(err)) {
       res.status(400).json({ error: "invalid_json" });
+      return;
+    }
+    // Body parser refusals (too large, unsupported encoding) are the caller's mistake, not ours.
+    const status = (err as { status?: unknown; type?: unknown } | null)?.status;
+    if (status === 413 || status === 415) {
+      res.status(status).json({ error: status === 413 ? "payload_too_large" : "unsupported_media_type" });
       return;
     }
     console.error(err);

@@ -114,3 +114,53 @@ export async function fetchItems(token: string, query: ItemQuery = {}, signal?: 
   if (!res.ok) throw await readError(res);
   return (await res.json()) as ItemPage;
 }
+
+export interface LoadSummary {
+  rows: number;
+  loaded: number;
+  corrected: number;
+  skipped: number;
+  items: number;
+  quantitiesLoaded: number;
+  quantitiesHeld: number;
+}
+
+export interface SavedItems {
+  itemsCreated: number;
+  itemsAlreadyThere: number;
+  categoriesCreated: number;
+  brandsCreated: number;
+  suppliersCreated: number;
+  unitsCreated: number;
+  conversionsSaved: number;
+  conversionsSkipped: string[];
+  openingStock: "held";
+}
+
+export interface ItemFileLoadResult {
+  fileSha256: string;
+  summary: LoadSummary;
+  saved: SavedItems;
+  /** API path of the row report (CSV). Needs the token to download. */
+  report: string;
+}
+
+/** Sends the client's item file (.xlsx) to be loaded. Administrators only. Waits until the load is done. */
+export async function uploadItemFile(token: string, file: Blob, signal?: AbortSignal): Promise<ItemFileLoadResult> {
+  const res = await fetch(`${API_BASE}/api/v1/imports/item-file`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/octet-stream" },
+    body: file,
+    signal,
+  });
+  if (!res.ok) throw await readError(res);
+  return (await res.json()) as ItemFileLoadResult;
+}
+
+/** Downloads a load's row report. `reportPath` is the `report` field of the load result. */
+export async function fetchReport(token: string, reportPath: string, signal?: AbortSignal): Promise<Blob> {
+  if (!/^\/api\/v1\/imports\/item-file\/[a-f0-9]{64}\/report$/.test(reportPath)) throw new Error("Not a report address");
+  const res = await fetch(`${API_BASE}${reportPath}`, { headers: { Authorization: `Bearer ${token}` }, signal });
+  if (!res.ok) throw await readError(res);
+  return res.blob();
+}

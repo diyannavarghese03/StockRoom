@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { ItemFileUpload } from "./components/ItemFileUpload";
 import { ItemList } from "./components/ItemList";
 import { LoginForm } from "./components/LoginForm";
 import { Wordmark } from "./components/Logo";
@@ -18,6 +19,10 @@ const ROLE_LABELS: Record<UserRole, string> = {
 export default function App() {
   const [session, setSession] = useState<Session | null>(() => loadSession());
   const [notice, setNotice] = useState<string | null>(null);
+  const [view, setView] = useState<"items" | "upload">("items");
+  // Changes after a load saves new items, so the item list fetches again.
+  const [itemsVersion, setItemsVersion] = useState(0);
+  const itemsChanged = useCallback(() => setItemsVersion((v) => v + 1), []);
 
   const signIn = useCallback((s: Session) => {
     saveSession(s);
@@ -28,11 +33,13 @@ export default function App() {
   const signOut = useCallback(() => {
     clearSession();
     setSession(null);
+    setView("items");
   }, []);
 
   const expire = useCallback(() => {
     clearSession();
     setSession(null);
+    setView("items");
     setNotice("Your session ended. Sign in again.");
   }, []);
 
@@ -82,6 +89,10 @@ export default function App() {
     );
   }
 
+  const isAdmin = session.user.role === "ADMINISTRATOR";
+  // Only Administrators can load the file; anyone else always sees the item list.
+  const currentView = isAdmin ? view : "items";
+
   return (
     <div className="app">
       <header className="topbar">
@@ -97,8 +108,36 @@ export default function App() {
           </button>
         </div>
       </header>
+      {isAdmin && (
+        <nav className="app-nav" aria-label="Sections">
+          <button
+            type="button"
+            className="nav-tab"
+            aria-current={currentView === "items" ? "page" : undefined}
+            onClick={() => setView("items")}
+          >
+            Items
+          </button>
+          <button
+            type="button"
+            className="nav-tab"
+            aria-current={currentView === "upload" ? "page" : undefined}
+            onClick={() => setView("upload")}
+          >
+            Load item file
+          </button>
+        </nav>
+      )}
       <main className="shell app-shell">
-        <ItemList token={session.token} onSessionExpired={expire} />
+        {/* Both stay mounted, so a load keeps running and its result stays on screen when switching. */}
+        <div hidden={currentView !== "items"}>
+          <ItemList key={itemsVersion} token={session.token} onSessionExpired={expire} />
+        </div>
+        {isAdmin && (
+          <div hidden={currentView !== "upload"}>
+            <ItemFileUpload token={session.token} onSessionExpired={expire} onLoaded={itemsChanged} />
+          </div>
+        )}
       </main>
     </div>
   );

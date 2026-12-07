@@ -565,7 +565,7 @@ describe("Module 3 – Stage 6 Authenticated Ledger & RLS Integration (PostgreSQ
         .set("Authorization", `Bearer ${tokens.a1}`)
         .send({});
       expect(res.status).toBe(404);
-      expect(res.body).toEqual({ error: "not_found" });
+      expect(res.body).toMatchObject({ error: "not_found" });
     }
 
     // PostgreSQL immutability trigger + stockroom_app lack of UPDATE/DELETE privileges reject mutation

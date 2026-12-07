@@ -127,7 +127,7 @@ describe("POST /api/v1/auth/login (unit tests)", () => {
       .post("/api/v1/auth/login")
       .send({ login: "murugan", password: rawPassword.trim() });
     expect(trimmedRes.status).toBe(401);
-    expect(trimmedRes.body).toEqual({
+    expect(trimmedRes.body).toMatchObject({
       error: "invalid_credentials",
       message: "Invalid login or password",
     });
@@ -195,7 +195,7 @@ describe("POST /api/v1/auth/login (unit tests)", () => {
       .set("Content-Type", "application/json")
       .send("{invalid-json");
     expect(badJson.status).toBe(400);
-    expect(badJson.body).toEqual({ error: "invalid_json" });
+    expect(badJson.body).toMatchObject({ error: "invalid_json" });
   });
 
   it("fails closed with 503 when APP_DATABASE_URL (appPrisma) or JWT configuration is invalid", async () => {
@@ -252,7 +252,7 @@ describe("POST /api/v1/auth/login (unit tests)", () => {
         .post("/api/v1/auth/login")
         .send({ login: "alice", password: "password123" });
       expect(resUnexpected.status).toBe(500);
-      expect(resUnexpected.body).toEqual({ error: "internal_error" });
+      expect(resUnexpected.body).toMatchObject({ error: "internal_error" });
       expect(JSON.stringify(resUnexpected.body)).not.toContain("internal_secret_table");
     } finally {
       consoleSpy.mockRestore();

@@ -235,7 +235,7 @@ describe("POST /api/v1/imports/item-file", () => {
       .set("Content-Type", "application/octet-stream")
       .send(big);
     expect(res.status).toBe(413);
-    expect(res.body).toEqual({ error: "payload_too_large" });
+    expect(res.body).toMatchObject({ error: "payload_too_large" });
   }, 60_000);
 
   it("shows the file's problem when the workbook is not the item file", async () => {

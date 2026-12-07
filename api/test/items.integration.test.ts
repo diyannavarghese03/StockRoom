@@ -136,4 +136,42 @@ describe("GET /api/v1/items", () => {
     const bad = await request(app).get("/api/v1/items?limit=1000").set("Authorization", `Bearer ${tokenA}`);
     expect(bad.status).toBe(400);
   });
+
+  it("filters by group and brand", async () => {
+    const app = makeApp();
+    const facets = await request(app).get("/api/v1/items/facets").set("Authorization", `Bearer ${tokenA}`);
+    const categoryId = facets.body.categories[0].id as string;
+    const brandId = facets.body.brands[0].id as string;
+    const byCategory = await request(app).get(`/api/v1/items?categoryId=${categoryId}`).set("Authorization", `Bearer ${tokenA}`);
+    expect(byCategory.body.total).toBe(3);
+    const both = await request(app)
+      .get(`/api/v1/items?categoryId=${categoryId}&brandId=${brandId}&search=cement`)
+      .set("Authorization", `Bearer ${tokenA}`);
+    expect(both.body.items.map((i: { code: string }) => i.code)).toEqual(["IA-002"]);
+    // Another company's group id finds nothing, not an error.
+    const other = await request(app).get(`/api/v1/items?categoryId=${categoryId}`).set("Authorization", `Bearer ${tokenB}`);
+    expect(other.body).toMatchObject({ items: [], total: 0 });
+  });
+});
+
+describe("GET /api/v1/items/facets", () => {
+  it("needs a valid token", async () => {
+    const res = await request(makeApp()).get("/api/v1/items/facets");
+    expect(res.status).toBe(401);
+    expect(res.body).toMatchObject({ error: "unauthorized", requestId: expect.any(String) });
+  });
+
+  it("counts the caller's items by group, brand and unit, and nothing of other companies", async () => {
+    const res = await request(makeApp()).get("/api/v1/items/facets").set("Authorization", `Bearer ${tokenA}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      total: 3,
+      inactive: 0,
+      categories: [{ name: "Cat-IA", items: 3 }],
+      brands: [{ name: "Brand-IA", items: 3 }],
+      units: [{ items: 3 }],
+    });
+    const other = await request(makeApp()).get("/api/v1/items/facets").set("Authorization", `Bearer ${tokenB}`);
+    expect(other.body).toMatchObject({ total: 1, categories: [{ name: "Cat-IB", items: 1 }] });
+  });
 });

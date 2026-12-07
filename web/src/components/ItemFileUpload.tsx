@@ -1,21 +1,11 @@
 import { useEffect, useId, useRef, useState, type DragEvent, type RefObject } from "react";
-import {
-  ApiError,
-  fetchReport as apiFetchReport,
-  uploadItemFile as apiUploadItemFile,
-  type ItemFileLoadResult,
-} from "../lib/api";
+import { useImportJob, type ImportJobState } from "../app/importJobContext";
+import { ApiError, fetchReport as apiFetchReport, type ItemFileLoadResult } from "../lib/api";
+import { formatCount as n } from "../lib/format";
+import { AlertIcon, CheckIcon, DownloadIcon, FileIcon, UploadIcon } from "./icons";
 
 /** Matches the API's limit (api/src/modules/loader/routes.ts). */
 const MAX_BYTES = 10 * 1024 * 1024;
-
-type State =
-  | { kind: "idle" }
-  | { kind: "loading" }
-  | { kind: "done"; result: ItemFileLoadResult; fileName: string }
-  | { kind: "error"; message: string };
-
-const n = (value: number) => value.toLocaleString("en-IN");
 
 function sizeLabel(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -30,61 +20,78 @@ function checkFile(file: File): string | null {
   return null;
 }
 
-function messageFor(err: unknown): string {
-  if (err instanceof ApiError) {
-    if (err.status === 403) return "Only an Administrator can load the item file.";
-    if (err.status === 413) return "That file is too large. The limit is 10 MB.";
-    if (err.status === 400) return "That file is not an Excel workbook (.xlsx).";
-    if (err.status === 422) return err.message;
-    if (err.status >= 500) return "The server could not load the file just now. Try again in a few minutes; loading it twice is safe.";
+function announcementFor(state: ImportJobState, file: File | null, fileError: string | null): string {
+  if (state.kind === "loading") return "Loading items. This can take a minute.";
+  if (state.kind === "done") {
+    return state.result.saved.itemsCreated > 0
+      ? `Items loaded: ${n(state.result.saved.itemsCreated)} new items.`
+      : "Already loaded: nothing new to save.";
   }
-  return "The file could not be loaded. Check your connection and try again; loading it twice is safe.";
+  if (state.kind === "error") return state.message;
+  if (fileError) return fileError;
+  return file ? `${file.name} chosen.` : "";
 }
 
+const STEPS = ["Choose file", "Load", "Review"] as const;
+
+function Steps({ current, failed }: { current: number; failed: boolean }) {
+  return (
+    <ol className="steps" aria-label="Steps">
+      {STEPS.map((label, i) => {
+        const status = i < current ? "done" : i === current ? (failed ? "failed" : "current") : "todo";
+        return (
+          <li key={label} className={`step step-${status}`} aria-current={i === current ? "step" : undefined}>
+            <span className="step-dot" aria-hidden="true">
+              {status === "done" ? <CheckIcon size={14} /> : status === "failed" ? <AlertIcon size={14} /> : i + 1}
+            </span>
+            <span className="step-label">{label}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/**
+ * Choose the client's item file and load it. The load itself runs in ImportJobProvider, so it
+ * carries on (and its result stays) if the user opens another page meanwhile.
+ */
 export function ItemFileUpload({
   token,
   onSessionExpired,
-  onLoaded,
-  uploadItemFile = apiUploadItemFile,
   fetchReport = apiFetchReport,
 }: {
   token: string;
   onSessionExpired: () => void;
-  /** Called after a load that saved at least one new item, so the item list can refresh. */
-  onLoaded?: () => void;
-  uploadItemFile?: typeof apiUploadItemFile;
   fetchReport?: typeof apiFetchReport;
 }) {
+  const { state, start, reset } = useImportJob();
   const inputId = useId();
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [state, setState] = useState<State>({ kind: "idle" });
   const [reportError, setReportError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
-  // One live region that is always on the page, so screen readers announce every change to it.
-  const [announcement, setAnnouncement] = useState("");
   const resultHeadingRef = useRef<HTMLHeadingElement>(null);
-  const errorRef = useRef<HTMLParagraphElement>(null);
-  const controllerRef = useRef<AbortController | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
   const loading = state.kind === "loading";
 
-  // Stop a running load if the screen goes away (for example on sign out).
-  useEffect(() => () => controllerRef.current?.abort(), []);
-
-  // The Load button is disabled while loading, so give focus to the outcome when it arrives.
+  // When a load finishes while this screen is open, move focus to the outcome (the Load
+  // button was disabled, so focus was lost). Not when the screen opens on an old result.
+  const seenKind = useRef(state.kind);
   useEffect(() => {
+    if (seenKind.current === state.kind) return;
+    seenKind.current = state.kind;
     if (state.kind === "done") resultHeadingRef.current?.focus();
     if (state.kind === "error") errorRef.current?.focus();
   }, [state.kind]);
 
   function choose(next: File | undefined) {
     if (!next || loading) return;
-    const problem = checkFile(next);
     setFile(next);
-    setFileError(problem);
-    setState({ kind: "idle" });
-    setAnnouncement(problem ?? `${next.name} chosen.`);
+    setFileError(checkFile(next));
+    setReportError(null);
+    reset();
   }
 
   function onDrop(e: DragEvent<HTMLLabelElement>) {
@@ -93,33 +100,10 @@ export function ItemFileUpload({
     choose(e.dataTransfer.files[0]);
   }
 
-  async function load() {
+  function load() {
     if (!file || fileError || loading) return;
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    setState({ kind: "loading" });
     setReportError(null);
-    setAnnouncement("Loading items. This can take a minute.");
-    try {
-      const result = await uploadItemFile(token, file, controller.signal);
-      if (controller.signal.aborted) return;
-      setState({ kind: "done", result, fileName: file.name });
-      setAnnouncement(
-        result.saved.itemsCreated > 0
-          ? `Items loaded: ${n(result.saved.itemsCreated)} new items.`
-          : "Already loaded: nothing new to save.",
-      );
-      if (result.saved.itemsCreated > 0) onLoaded?.();
-    } catch (err) {
-      if (controller.signal.aborted) return;
-      if (err instanceof ApiError && err.status === 401) {
-        onSessionExpired();
-        return;
-      }
-      const message = messageFor(err);
-      setState({ kind: "error", message });
-      setAnnouncement(message);
-    }
+    start(file);
   }
 
   async function downloadReport(result: ItemFileLoadResult) {
@@ -148,21 +132,19 @@ export function ItemFileUpload({
     }
   }
 
+  const step = state.kind === "done" ? 2 : state.kind === "loading" || state.kind === "error" ? 1 : 0;
+  // A result from an earlier visit still names its own file.
+  const shownFile = file ?? (state.kind === "loading" || state.kind === "done" ? { name: state.fileName, size: 0 } : null);
+
   return (
-    <section aria-labelledby="upload-heading" className="card upload-card">
-      <h2 id="upload-heading">Load item file</h2>
-      <p className="upload-intro">
-        Load the item master exported from the old system. Each row is checked against the correction rules;
-        every change is listed in the row report for Accounts to check.
-      </p>
-      <ul className="upload-facts">
-        <li>Loading the same file again is safe: items already loaded are left as they are.</li>
-        <li>Opening stock is not loaded yet. It waits for the yard file marked in kg or bundles.</li>
-      </ul>
+    <section aria-label="Load the item file" className="panel upload-panel">
+      <Steps current={step} failed={state.kind === "error"} />
 
       <label
         htmlFor={inputId}
-        className={`dropzone${dragging ? " dropzone-active" : ""}${loading ? " dropzone-disabled" : ""}`}
+        className={`dropzone${dragging ? " dropzone-active" : ""}${loading ? " dropzone-disabled" : ""}${
+          shownFile && !fileError ? " dropzone-has-file" : ""
+        }`}
         onDragOver={(e) => {
           e.preventDefault();
           if (!loading) setDragging(true);
@@ -173,20 +155,22 @@ export function ItemFileUpload({
         }}
         onDrop={onDrop}
       >
-        <svg className="dropzone-icon" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 16V4m0 0-4.5 4.5M12 4l4.5 4.5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
-        </svg>
-        {file ? (
+        <span className="dropzone-icon" aria-hidden="true">
+          {shownFile ? <FileIcon size={26} /> : <UploadIcon size={26} />}
+        </span>
+        {shownFile ? (
           <span className="dropzone-file" id={`${inputId}-chosen`}>
-            <strong>{file.name}</strong>
-            <span className="muted"> · {sizeLabel(file.size)}</span>
+            <strong>{shownFile.name}</strong>
+            {shownFile.size > 0 && <span className="muted"> · {sizeLabel(shownFile.size)}</span>}
           </span>
         ) : (
           <span>
             <strong>Choose the item file</strong> <span className="muted">or drop it here</span>
           </span>
         )}
-        <span className="dropzone-hint">Excel workbook (.xlsx), up to 10 MB</span>
+        <span className="dropzone-hint">
+          {shownFile && !loading ? "Choose another file to replace it · " : ""}Excel workbook (.xlsx), up to 10 MB
+        </span>
         <input
           id={inputId}
           className="visually-hidden"
@@ -194,7 +178,7 @@ export function ItemFileUpload({
           accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           disabled={loading}
           aria-label="Item file"
-          aria-describedby={[file && `${inputId}-chosen`, fileError && `${inputId}-error`].filter(Boolean).join(" ") || undefined}
+          aria-describedby={[shownFile && `${inputId}-chosen`, fileError && `${inputId}-error`].filter(Boolean).join(" ") || undefined}
           onChange={(e) => {
             choose(e.target.files?.[0]);
             // Let the same file be chosen again after a load.
@@ -209,17 +193,26 @@ export function ItemFileUpload({
       )}
 
       <div className="upload-actions">
-        <button type="button" className="button-primary" onClick={load} disabled={!file || !!fileError || loading}>
-          {loading && <span className="spinner" aria-hidden="true" />}
+        <button type="button" className="button-primary button-inline" onClick={load} disabled={!file || !!fileError || loading}>
+          {loading ? <span className="spinner" aria-hidden="true" /> : <UploadIcon size={18} />}
           {loading ? "Loading items…" : "Load items"}
         </button>
-        {loading && <p className="status-line">This can take a minute for the full file. Keep this page open.</p>}
+        {loading && <p className="status-line">This can take a minute for the full file. You can open other pages meanwhile.</p>}
       </div>
+      {loading && <div className="progress" aria-hidden="true" />}
 
       {state.kind === "error" && (
-        <p className="form-error upload-error" ref={errorRef} tabIndex={-1}>
-          {state.message}
-        </p>
+        <div className="callout callout-error" ref={errorRef} tabIndex={-1}>
+          <AlertIcon size={20} />
+          <div>
+            <p className="form-error upload-error">{state.message}</p>
+            {state.reference && (
+              <p className="state-reference">
+                Reference: <code>{state.reference}</code>
+              </p>
+            )}
+          </div>
+        </div>
       )}
 
       {state.kind === "done" && (
@@ -234,7 +227,7 @@ export function ItemFileUpload({
       )}
 
       <p className="visually-hidden" role="status">
-        {announcement}
+        {announcementFor(state, file, fileError)}
       </p>
     </section>
   );
@@ -259,10 +252,15 @@ function LoadResult({
   const reload = saved.itemsCreated === 0 && saved.itemsAlreadyThere > 0;
   return (
     <div className="load-result">
-      <h3 ref={headingRef} tabIndex={-1}>
-        {reload ? "Already loaded: nothing new to save" : "Items loaded"}
-      </h3>
-      <p className="muted load-file">{fileName}</p>
+      <div className={`callout ${reload ? "callout-info" : "callout-success"}`}>
+        <CheckIcon size={20} />
+        <div>
+          <h3 ref={headingRef} tabIndex={-1}>
+            {reload ? "Already loaded: nothing new to save" : "Items loaded"}
+          </h3>
+          <p className="muted load-file">{fileName}</p>
+        </div>
+      </div>
       <dl className="stats">
         <div className="stat">
           <dt>Rows read</dt>
@@ -306,6 +304,7 @@ function LoadResult({
         </details>
       )}
       <button type="button" className="button-secondary" onClick={onDownload} disabled={downloading}>
+        <DownloadIcon size={18} />
         {downloading ? "Downloading…" : "Download row report (CSV)"}
       </button>
       {reportError && (

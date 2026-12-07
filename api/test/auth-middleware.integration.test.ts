@@ -306,7 +306,7 @@ describe("createAuthenticateMiddleware (PostgreSQL + Redis integration)", () => 
         .get("/api/v1/protected-ping")
         .set("Authorization", `Bearer ${token}`);
       expect(res.status).toBe(401);
-      expect(res.body).toEqual({ error: "unauthorized", message: "Authentication required" });
+      expect(res.body).toMatchObject({ error: "unauthorized", message: "Authentication required" });
     }
   });
 

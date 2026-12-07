@@ -68,15 +68,19 @@ export function isDatabaseConnectivityError(err: unknown): boolean {
     code?: unknown;
     name?: unknown;
     cause?: { code?: unknown };
-    meta?: { driverAdapterError?: { cause?: { code?: unknown } } };
+    meta?: { driverAdapterError?: { cause?: { code?: unknown; originalCode?: unknown } } };
   };
   const candidates = [
     record.code,
     record.cause?.code,
     record.meta?.driverAdapterError?.cause?.code,
+    record.meta?.driverAdapterError?.cause?.originalCode,
   ];
   if (candidates.some((code) => typeof code === "string" && DB_CONNECTIVITY_CODES.has(code))) {
     return true;
   }
-  return record.name === "PrismaClientInitializationError";
+  if (record.name === "PrismaClientInitializationError") return true;
+  // node-postgres reports a slow or dropped connection as a plain Error with one of these messages.
+  const message = err instanceof Error ? err.message : "";
+  return /timeout exceeded when trying to connect|Connection terminated (due to connection timeout|unexpectedly)/i.test(message);
 }

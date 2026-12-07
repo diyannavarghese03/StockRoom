@@ -1920,6 +1920,8 @@ input:disabled {
   .layout-drawer-open .sidebar {
     transform: none;
     visibility: visible;
+    /* Visible at once when opening, so focus can move into it; closing keeps the delay above. */
+    transition: transform 200ms ease, visibility 0s;
   }
 
   .layout-drawer-open .scrim {

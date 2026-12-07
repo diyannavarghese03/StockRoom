@@ -29,6 +29,11 @@ const NAV: Array<{ heading: string; entries: NavEntry[] }> = [
   },
 ];
 
+/** The width at which the sidebar becomes a drawer; matches the 860px breakpoint in index.css. */
+const DRAWER_QUERY = "(max-width: 860px)";
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/);
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? "") : "")).toUpperCase() || "?";
@@ -41,6 +46,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const mainRef = useRef<HTMLElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const layoutMainRef = useRef<HTMLDivElement>(null);
+  const skipLinkRef = useRef<HTMLAnchorElement>(null);
   const isAdmin = session.user.role === "ADMINISTRATOR";
 
   // A new page: close the drawer and move focus to the page, as a full page load would
@@ -59,17 +67,58 @@ export function AppLayout({ children }: { children: ReactNode }) {
     mainRef.current?.focus({ preventScroll: true });
   }, [location.pathname]);
 
-  // Escape closes the drawer and gives focus back to the menu button.
+  // While the drawer is open it acts as a modal: the page behind it can't be reached
+  // (inert hides it from Tab and screen readers), focus moves to the first link,
+  // Tab cycles between the menu button and the drawer, and Escape closes it.
   useEffect(() => {
     if (!drawerOpen) return;
+    const behind = [layoutMainRef.current, skipLinkRef.current];
+    for (const el of behind) el?.setAttribute("inert", "");
+
+    const focusables = () => [
+      ...(menuButtonRef.current ? [menuButtonRef.current] : []),
+      ...Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []),
+    ];
+    focusables()[1]?.focus();
+
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setDrawerOpen(false);
         menuButtonRef.current?.focus();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const items = focusables();
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      const inside = active !== null && items.includes(active);
+      if (e.shiftKey && (active === first || !inside)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !inside)) {
+        e.preventDefault();
+        first.focus();
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      for (const el of behind) el?.removeAttribute("inert");
+    };
+  }, [drawerOpen]);
+
+  // Widening the window past the phone layout turns the drawer back into a sidebar: close it,
+  // so the page isn't left unreachable behind a drawer that is no longer shown as one.
+  useEffect(() => {
+    if (!drawerOpen || typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia(DRAWER_QUERY);
+    const onChange = () => {
+      if (!query.matches) setDrawerOpen(false);
+    };
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
   }, [drawerOpen]);
 
   const sections = NAV.map((s) => ({ ...s, entries: s.entries.filter((e) => !e.adminOnly || isAdmin) })).filter(
@@ -78,7 +127,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
   return (
     <div className={`layout${drawerOpen ? " layout-drawer-open" : ""}`}>
-      <a className="skip-link" href="#main">
+      <a ref={skipLinkRef} className="skip-link" href="#main">
         Skip to content
       </a>
 
@@ -102,7 +151,14 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
       <div className="scrim" aria-hidden="true" onClick={() => setDrawerOpen(false)} />
 
-      <aside id="sidebar" className="sidebar" aria-label="Main menu">
+      <aside
+        ref={sidebarRef}
+        id="sidebar"
+        className="sidebar"
+        aria-label="Main menu"
+        role={drawerOpen ? "dialog" : undefined}
+        aria-modal={drawerOpen ? true : undefined}
+      >
         <div className="sidebar-brand">
           <Wordmark />
           <span className="sidebar-client">Kovai Build Mart</span>
@@ -138,7 +194,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      <div className="layout-main">
+      <div ref={layoutMainRef} className="layout-main">
         <OfflineBanner />
         <main id="main" ref={mainRef} tabIndex={-1} className="page">
           <ErrorBoundary resetKey={location.pathname}>{children}</ErrorBoundary>

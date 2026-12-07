@@ -181,7 +181,8 @@ export function createLedgerRouter(deps: LedgerRouterDeps): Router {
     res.status(500).json({ error: "internal_error" });
   }
 
-  router.use(requireAuth);
+  // Only the ledger's own paths need a token, so an unknown /api path still answers 404.
+  router.use(["/movements", "/stock"], requireAuth);
 
   // Append-only movement creation.
   router.post("/movements", async (req, res) => {

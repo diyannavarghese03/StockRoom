@@ -350,7 +350,7 @@ describe("POST /api/v1/auth/login (PostgreSQL + Redis integration)", () => {
     for (const creds of cases) {
       const res = await request(app).post("/api/v1/auth/login").send(creds);
       expect(res.status).toBe(401);
-      expect(res.body).toEqual({
+      expect(res.body).toMatchObject({
         error: "invalid_credentials",
         message: "Invalid login or password",
       });
@@ -440,7 +440,7 @@ describe("POST /api/v1/auth/login (PostgreSQL + Redis integration)", () => {
         .post("/api/v1/auth/login")
         .send({ login: multiSiteLogin, password: validPassword });
       expect(resUnexpected.status).toBe(500);
-      expect(resUnexpected.body).toEqual({ error: "internal_error" });
+      expect(resUnexpected.body).toMatchObject({ error: "internal_error" });
       expect(JSON.stringify(resUnexpected.body)).not.toContain("app_user");
     } finally {
       consoleSpy.mockRestore();

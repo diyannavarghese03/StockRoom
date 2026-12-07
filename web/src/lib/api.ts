@@ -2,6 +2,92 @@
 // In production set VITE_API_URL to the API's public address.
 const API_BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
 
+/** Ordinary reads give up after this long; uploads set their own limit. */
+const DEFAULT_TIMEOUT_MS = 30_000;
+
+/**
+ * Every failed call becomes an ApiError, so screens handle one kind of error:
+ * - status: the HTTP status, or 0 when the server could not be reached
+ * - code: the API's error code (e.g. invalid_credentials), or network_error / timeout
+ * - requestId: the server's reference for this request, to quote when reporting a problem
+ */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly requestId?: string;
+  readonly details?: unknown;
+  constructor(status: number, code: string, message: string, requestId?: string, details?: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.requestId = requestId;
+    this.details = details;
+  }
+}
+
+async function readError(res: Response): Promise<ApiError> {
+  let code = "http_error";
+  let message = `Request failed with HTTP ${res.status}`;
+  let requestId = res.headers.get("X-Request-Id") ?? undefined;
+  let details: unknown;
+  try {
+    const body = (await res.json()) as { error?: string; message?: string; requestId?: string; details?: unknown };
+    if (body.error) code = body.error;
+    if (body.message) message = body.message;
+    if (body.requestId) requestId = body.requestId;
+    details = body.details;
+  } catch {
+    // Not JSON (for example a proxy error page); keep the generic message.
+  }
+  return new ApiError(res.status, code, message, requestId, details);
+}
+
+interface RequestOptions {
+  method?: string;
+  token?: string;
+  body?: BodyInit;
+  contentType?: string;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+/** Sends one request; resolves with the response when it is 2xx, else throws ApiError. */
+async function send(path: string, options: RequestOptions = {}): Promise<Response> {
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  const onAbort = () => timeout.abort();
+  if (options.signal?.aborted) timeout.abort();
+  else options.signal?.addEventListener("abort", onAbort);
+  const headers: Record<string, string> = {};
+  if (options.token) headers.Authorization = `Bearer ${options.token}`;
+  if (options.contentType) headers["Content-Type"] = options.contentType;
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      method: options.method ?? "GET",
+      headers,
+      body: options.body,
+      signal: timeout.signal,
+    });
+    if (!res.ok) throw await readError(res);
+    return res;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    // The caller cancelled: pass the abort on unchanged, so screens can ignore it.
+    if (options.signal?.aborted) throw err;
+    if (timeout.signal.aborted) throw new ApiError(0, "timeout", "The server took too long to answer.");
+    throw new ApiError(0, "network_error", "Can't reach StockRoom. Check your connection.");
+  } finally {
+    clearTimeout(timer);
+    options.signal?.removeEventListener("abort", onAbort);
+  }
+}
+
+async function getJson<T>(path: string, token: string | undefined, signal?: AbortSignal): Promise<T> {
+  const res = await send(path, { token, signal });
+  return (await res.json()) as T;
+}
+
 export interface Health {
   status: "ok" | "degraded";
   database: "up" | "down";
@@ -10,37 +96,16 @@ export interface Health {
 }
 
 export async function fetchHealth(signal?: AbortSignal): Promise<Health> {
-  const res = await fetch(`${API_BASE}/api/v1/health`, { signal });
-  // 503 still carries a useful body naming what is down.
-  if (res.status !== 200 && res.status !== 503) {
-    throw new Error(`Health check failed with HTTP ${res.status}`);
-  }
-  return (await res.json()) as Health;
-}
-
-/** Error from the API with its HTTP status and the API's error code (e.g. invalid_credentials). */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly code: string;
-  constructor(status: number, code: string, message: string) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.code = code;
-  }
-}
-
-async function readError(res: Response): Promise<ApiError> {
-  let code = "http_error";
-  let message = `Request failed with HTTP ${res.status}`;
+  let res: Response;
   try {
-    const body = (await res.json()) as { error?: string; message?: string };
-    if (body.error) code = body.error;
-    if (body.message) message = body.message;
-  } catch {
-    // Not JSON (for example a proxy error page); keep the generic message.
+    res = await fetch(`${API_BASE}/api/v1/health`, { signal });
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    throw new ApiError(0, "network_error", "Can't reach StockRoom. Check your connection.");
   }
-  return new ApiError(res.status, code, message);
+  // 503 still carries a useful body naming what is down.
+  if (res.status !== 200 && res.status !== 503) throw await readError(res);
+  return (await res.json()) as Health;
 }
 
 export type UserRole =
@@ -66,13 +131,12 @@ export interface Session {
 }
 
 export async function login(loginName: string, password: string, signal?: AbortSignal): Promise<Session> {
-  const res = await fetch(`${API_BASE}/api/v1/auth/login`, {
+  const res = await send("/api/v1/auth/login", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    contentType: "application/json",
     body: JSON.stringify({ login: loginName, password }),
     signal,
   });
-  if (!res.ok) throw await readError(res);
   const body = (await res.json()) as { token: string; user: SessionUser };
   return { token: body.token, user: body.user };
 }
@@ -97,6 +161,8 @@ export interface ItemPage {
 
 export interface ItemQuery {
   search?: string;
+  categoryId?: string;
+  brandId?: string;
   limit?: number;
   offset?: number;
 }
@@ -104,15 +170,30 @@ export interface ItemQuery {
 export async function fetchItems(token: string, query: ItemQuery = {}, signal?: AbortSignal): Promise<ItemPage> {
   const params = new URLSearchParams();
   if (query.search) params.set("search", query.search);
+  if (query.categoryId) params.set("categoryId", query.categoryId);
+  if (query.brandId) params.set("brandId", query.brandId);
   if (query.limit !== undefined) params.set("limit", String(query.limit));
   if (query.offset !== undefined) params.set("offset", String(query.offset));
   const qs = params.toString();
-  const res = await fetch(`${API_BASE}/api/v1/items${qs ? `?${qs}` : ""}`, {
-    headers: { Authorization: `Bearer ${token}` },
-    signal,
-  });
-  if (!res.ok) throw await readError(res);
-  return (await res.json()) as ItemPage;
+  return getJson<ItemPage>(`/api/v1/items${qs ? `?${qs}` : ""}`, token, signal);
+}
+
+export interface NamedCount {
+  id: string;
+  name: string;
+  items: number;
+}
+
+export interface ItemFacets {
+  total: number;
+  inactive: number;
+  categories: NamedCount[];
+  brands: NamedCount[];
+  units: Array<{ code: string; items: number }>;
+}
+
+export async function fetchFacets(token: string, signal?: AbortSignal): Promise<ItemFacets> {
+  return getJson<ItemFacets>("/api/v1/items/facets", token, signal);
 }
 
 export interface LoadSummary {
@@ -147,20 +228,21 @@ export interface ItemFileLoadResult {
 
 /** Sends the client's item file (.xlsx) to be loaded. Administrators only. Waits until the load is done. */
 export async function uploadItemFile(token: string, file: Blob, signal?: AbortSignal): Promise<ItemFileLoadResult> {
-  const res = await fetch(`${API_BASE}/api/v1/imports/item-file`, {
+  const res = await send("/api/v1/imports/item-file", {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/octet-stream" },
+    token,
+    contentType: "application/octet-stream",
     body: file,
     signal,
+    // The API waits up to 10 minutes for the load.
+    timeoutMs: 11 * 60_000,
   });
-  if (!res.ok) throw await readError(res);
   return (await res.json()) as ItemFileLoadResult;
 }
 
 /** Downloads a load's row report. `reportPath` is the `report` field of the load result. */
 export async function fetchReport(token: string, reportPath: string, signal?: AbortSignal): Promise<Blob> {
   if (!/^\/api\/v1\/imports\/item-file\/[a-f0-9]{64}\/report$/.test(reportPath)) throw new Error("Not a report address");
-  const res = await fetch(`${API_BASE}${reportPath}`, { headers: { Authorization: `Bearer ${token}` }, signal });
-  if (!res.ok) throw await readError(res);
+  const res = await send(reportPath, { token, signal, timeoutMs: 60_000 });
   return res.blob();
 }

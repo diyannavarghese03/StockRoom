@@ -147,7 +147,7 @@ describe("createAuthenticateMiddleware (unit tests)", () => {
 
     const missing = await request(app).post("/protected").send({});
     expect(missing.status).toBe(401);
-    expect(missing.body).toEqual({ error: "unauthorized", message: "Authentication required" });
+    expect(missing.body).toMatchObject({ error: "unauthorized", message: "Authentication required" });
 
     const invalidHeaders = [
       "",
@@ -165,7 +165,7 @@ describe("createAuthenticateMiddleware (unit tests)", () => {
         .set("Authorization", header)
         .send({});
       expect(res.status).toBe(401);
-      expect(res.body).toEqual({ error: "unauthorized", message: "Authentication required" });
+      expect(res.body).toMatchObject({ error: "unauthorized", message: "Authentication required" });
     }
   });
 
@@ -243,7 +243,7 @@ describe("createAuthenticateMiddleware (unit tests)", () => {
         .set("Authorization", `Bearer ${badToken}`)
         .send({});
       expect(res.status).toBe(401);
-      expect(res.body).toEqual({ error: "unauthorized", message: "Authentication required" });
+      expect(res.body).toMatchObject({ error: "unauthorized", message: "Authentication required" });
     }
   });
 
@@ -384,7 +384,7 @@ describe("createAuthenticateMiddleware (unit tests)", () => {
         .set("Authorization", `Bearer ${token}`)
         .send({});
       expect(resUnexpected.status).toBe(500);
-      expect(resUnexpected.body).toEqual({ error: "internal_error" });
+      expect(resUnexpected.body).toMatchObject({ error: "internal_error" });
       expect(JSON.stringify(resUnexpected.body)).not.toContain("unexpected PG");
 
       // Bad JWT config -> 503 without leaking secret

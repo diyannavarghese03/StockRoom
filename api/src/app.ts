@@ -1,18 +1,12 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
-import express, { type Express, type NextFunction, type Request, type Response } from "express";
+import express, { type Express } from "express";
+import { accessLog, errorHandler, requestContext } from "./lib/http-errors.js";
+import { isDatabaseConnectivityError } from "./modules/auth/errors.js";
 import { createAuthRouter, type AuthRouterDeps } from "./modules/auth/routes.js";
 import { createLedgerRouter, type LedgerRouterDeps } from "./modules/ledger/routes.js";
 import { createItemsRouter, type ItemsRouterDeps } from "./modules/items/routes.js";
 import { createImportsRouter, type ImportsRouterDeps } from "./modules/loader/routes.js";
-
-function isBodyParseError(err: unknown): boolean {
-  return (
-    typeof err === "object" &&
-    err !== null &&
-    (err as { type?: unknown }).type === "entity.parse.failed"
-  );
-}
 
 /** A dependency the health check probes. Resolves when up, rejects when down. */
 export type HealthProbe = () => Promise<unknown>;
@@ -36,6 +30,8 @@ export interface AppDeps {
   items?: ItemsRouterDeps;
   /** Optional item file upload for Administrators (design section 6). */
   imports?: ImportsRouterDeps;
+  /** Write one log line per API request (id, method, path, status, time). */
+  logRequests?: boolean;
   /**
    * Number of reverse proxies in front of the API (Express "trust proxy"). Render has one,
    * so the login rate limit sees the caller's IP rather than the proxy's. Leave unset when
@@ -64,6 +60,9 @@ async function probe(check: HealthProbe): Promise<"up" | "down"> {
 export function createApp(deps: AppDeps): Express {
   const app = express();
   app.disable("x-powered-by");
+  // Request id and error format first, so every answer below carries them.
+  app.use(requestContext());
+  if (deps.logRequests) app.use(accessLog());
   if (deps.trustProxyHops) app.set("trust proxy", deps.trustProxyHops);
   app.use(express.json({ limit: "1mb" }));
 
@@ -74,6 +73,7 @@ export function createApp(deps: AppDeps): Express {
       res.setHeader("Vary", "Origin");
       res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key");
       res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+      res.setHeader("Access-Control-Expose-Headers", "X-Request-Id");
     }
     if (req.method === "OPTIONS") {
       res.sendStatus(204);
@@ -148,25 +148,8 @@ export function createApp(deps: AppDeps): Express {
     res.status(404).json({ error: "not_found" });
   });
 
-  // Last in the chain: always answer in JSON and never leak a stack trace.
-  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
-    if (res.headersSent) {
-      next(err);
-      return;
-    }
-    if (isBodyParseError(err)) {
-      res.status(400).json({ error: "invalid_json" });
-      return;
-    }
-    // Body parser refusals (too large, unsupported encoding) are the caller's mistake, not ours.
-    const status = (err as { status?: unknown; type?: unknown } | null)?.status;
-    if (status === 413 || status === 415) {
-      res.status(status).json({ error: status === 413 ? "payload_too_large" : "unsupported_media_type" });
-      return;
-    }
-    console.error(err);
-    res.status(500).json({ error: "internal_error" });
-  });
+  // Last in the chain: always answer in the error format and never leak a stack trace.
+  app.use(errorHandler(isDatabaseConnectivityError));
 
   return app;
 }

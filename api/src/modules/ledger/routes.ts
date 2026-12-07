@@ -17,6 +17,7 @@ import {
 import {
   LedgerError,
   LedgerValidationError,
+  REASON_CODES,
   type AuthContext,
   type OnStockChanged,
   type PostMovementInput,
@@ -34,7 +35,8 @@ export interface LedgerRouterDeps {
   onStockChanged?: OnStockChanged;
 }
 
-const SPOOFED_BODY_FIELDS = ["userId", "actorId", "actor", "companyId", "createdAt", "seq"] as const;
+// approvedBy is set only by server-side approval flows (counts, regrades), never by a request body.
+const SPOOFED_BODY_FIELDS = ["userId", "actorId", "actor", "companyId", "createdAt", "seq", "approvedBy"] as const;
 
 function getAuthContext(res: Response): AuthContext | undefined {
   return (res.locals as { auth?: AuthContext }).auth;
@@ -81,9 +83,8 @@ function normalizeMovementBody(body: unknown, idempotencyKey?: string): PostMove
   return {
     type: raw.type as MovementType,
     reference: typeof raw.reference === "string" ? raw.reference : undefined,
-    reasonCode: typeof raw.reasonCode === "string" ? raw.reasonCode : undefined,
+    reasonCode: typeof raw.reasonCode === "string" ? (raw.reasonCode as PostMovementInput["reasonCode"]) : undefined,
     note: typeof raw.note === "string" ? raw.note : undefined,
-    approvedBy: typeof raw.approvedBy === "string" ? raw.approvedBy : undefined,
     reversesId: typeof raw.reversesId === "string" ? raw.reversesId : undefined,
     idempotencyKey: idempotencyKey ?? (typeof raw.idempotencyKey === "string" ? raw.idempotencyKey : undefined),
     lines: [singleLine as PostMovementInput["lines"][number]],
@@ -120,7 +121,7 @@ const ListMovementsQuerySchema = z.object({
 
 const ReverseMovementBodySchema = z.object({
   reference: z.string().trim().min(1).optional(),
-  reasonCode: z.string().trim().min(1).optional(),
+  reasonCode: z.enum(REASON_CODES).optional(),
   note: z.string().trim().min(1).optional(),
 });
 

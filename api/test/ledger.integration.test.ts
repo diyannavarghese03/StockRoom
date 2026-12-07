@@ -485,9 +485,20 @@ describe("Module 3 – Stage 6 Authenticated Ledger & RLS Integration (PostgreSQ
   it("C, D & E: preserves actor and timestamp, rejects spoofing, blocks API/DB updates and deletes, and supports reversals", async () => {
     const app = makeTestApp();
 
-    const createdRes = await request(app)
+    // OPENING is admin-only (design section 7); showroom staff are refused before anything is written.
+    const staffOpeningRes = await request(app)
       .post("/api/v1/movements")
       .set("Authorization", `Bearer ${tokens.aShowroom}`)
+      .send({
+        type: MovementType.OPENING,
+        lines: [{ itemId: tenantA.itemBId, siteId: tenantA.showroomSiteId, qty: "25" }],
+      });
+    expect(staffOpeningRes.status).toBe(403);
+    expect(staffOpeningRes.body.error).toBe("role_not_authorized");
+
+    const createdRes = await request(app)
+      .post("/api/v1/movements")
+      .set("Authorization", `Bearer ${tokens.a1}`)
       .send({
         type: MovementType.OPENING,
         lines: [
@@ -514,6 +525,40 @@ describe("Module 3 – Stage 6 Authenticated Ledger & RLS Integration (PostgreSQ
     expect(spoofRes.status).toBe(400);
     expect(spoofRes.body.error).toBe("spoofed_field_not_allowed");
 
+    // approvedBy is set only by server-side approval flows, never by the client.
+    const approverSpoofRes = await request(app)
+      .post("/api/v1/movements")
+      .set("Authorization", `Bearer ${tokens.a1}`)
+      .send({
+        type: MovementType.RECEIPT,
+        approvedBy: tenantA.userId,
+        lines: [{ itemId: tenantA.itemBId, siteId: tenantA.showroomSiteId, qty: "5" }],
+      });
+    expect(approverSpoofRes.status).toBe(400);
+    expect(approverSpoofRes.body.error).toBe("spoofed_field_not_allowed");
+
+    // Reason codes come from the fixed BRD rule 9 list; OTHER needs a note.
+    const unknownReasonRes = await request(app)
+      .post("/api/v1/movements")
+      .set("Authorization", `Bearer ${tokens.a1}`)
+      .send({
+        type: MovementType.RECEIPT,
+        reasonCode: "MADE_UP",
+        lines: [{ itemId: tenantA.itemBId, siteId: tenantA.showroomSiteId, qty: "5" }],
+      });
+    expect(unknownReasonRes.status).toBe(400);
+
+    const otherNoNoteRes = await request(app)
+      .post("/api/v1/movements")
+      .set("Authorization", `Bearer ${tokens.a1}`)
+      .send({
+        type: MovementType.RECEIPT,
+        reasonCode: "OTHER",
+        lines: [{ itemId: tenantA.itemBId, siteId: tenantA.showroomSiteId, qty: "5" }],
+      });
+    expect(otherNoNoteRes.status).toBe(400);
+    expect(otherNoNoteRes.body.error).toBe("note_required");
+
     // No PUT / PATCH / DELETE endpoints
     for (const method of ["put", "patch", "delete"] as const) {
       const res = await request(app)[method](`/api/v1/movements/${movementId}`)
@@ -536,18 +581,38 @@ describe("Module 3 – Stage 6 Authenticated Ledger & RLS Integration (PostgreSQ
       .get(`/api/v1/movements/${movementId}`)
       .set("Authorization", `Bearer ${tokens.a1}`);
     expect(fetchedRes.status).toBe(200);
-    expect(fetchedRes.body.userId).toBe(tenantA.showroomUserId);
+    expect(fetchedRes.body.userId).toBe(tenantA.userId);
     expect(fetchedRes.body.createdAt).toBe(originalCreatedAt);
 
     // Reversal creates a new REVERSAL movement and cannot be repeated
+    const reverseKey = `reverse-${movementId}`;
     const reverseRes = await request(app)
       .post(`/api/v1/movements/${movementId}/reverse`)
       .set("Authorization", `Bearer ${tokens.a1}`)
+      .set("Idempotency-Key", reverseKey)
       .send({ note: "Duplicate opening" });
     expect(reverseRes.status).toBe(201);
     expect(reverseRes.body.type).toBe("REVERSAL");
     expect(reverseRes.body.reversesId).toBe(movementId);
     expect(reverseRes.body.lines[0].qty).toBe("-25");
+
+    // A retry with the same Idempotency-Key replays the reversal instead of failing.
+    const retryRes = await request(app)
+      .post(`/api/v1/movements/${movementId}/reverse`)
+      .set("Authorization", `Bearer ${tokens.a1}`)
+      .set("Idempotency-Key", reverseKey)
+      .send({ note: "Duplicate opening" });
+    expect(retryRes.status).toBeLessThan(300);
+    expect(retryRes.body.id).toBe(reverseRes.body.id);
+
+    // A role that may not reverse cannot read the reversal back through a replayed key either.
+    const yardReplayRes = await request(app)
+      .post(`/api/v1/movements/${movementId}/reverse`)
+      .set("Authorization", `Bearer ${tokens.aYard}`)
+      .set("Idempotency-Key", reverseKey)
+      .send({});
+    expect(yardReplayRes.status).toBe(403);
+    expect(yardReplayRes.body.error).toBe("role_not_authorized");
 
     const secondReverseRes = await request(app)
       .post(`/api/v1/movements/${movementId}/reverse`)
@@ -696,7 +761,8 @@ describe("Module 3 – Stage 6 Authenticated Ledger & RLS Integration (PostgreSQ
       });
     expect([400, 403]).toContain(inactiveSiteRes.status);
 
-    // TRANSIT transfer preservation: aYard dispatches from yardSiteId -> transitSiteId; aShowroom receives transitSiteId -> showroomSiteId.
+    // TRANSIT transfer preservation: aYard dispatches from yardSiteId -> transitSiteId; aMulti (a supervisor
+    // assigned to the showroom) receives transitSiteId -> showroomSiteId. Showroom staff may not receive transfers.
     const dispatchRes = await request(app)
       .post("/api/v1/movements")
       .set("Authorization", `Bearer ${tokens.aYard}`)
@@ -709,16 +775,21 @@ describe("Module 3 – Stage 6 Authenticated Ledger & RLS Integration (PostgreSQ
       });
     expect(dispatchRes.status).toBe(201);
 
-    const receiveRes = await request(app)
+    const transferInLines = [
+      { itemId: tenantA.itemAId, siteId: tenantA.transitSiteId, qty: "-10" },
+      { itemId: tenantA.itemAId, siteId: tenantA.showroomSiteId, qty: "10" },
+    ];
+    const staffReceiveRes = await request(app)
       .post("/api/v1/movements")
       .set("Authorization", `Bearer ${tokens.aShowroom}`)
-      .send({
-        type: MovementType.TRANSFER_IN,
-        lines: [
-          { itemId: tenantA.itemAId, siteId: tenantA.transitSiteId, qty: "-10" },
-          { itemId: tenantA.itemAId, siteId: tenantA.showroomSiteId, qty: "10" },
-        ],
-      });
+      .send({ type: MovementType.TRANSFER_IN, lines: transferInLines });
+    expect(staffReceiveRes.status).toBe(403);
+    expect(staffReceiveRes.body.error).toBe("role_not_authorized");
+
+    const receiveRes = await request(app)
+      .post("/api/v1/movements")
+      .set("Authorization", `Bearer ${tokens.aMulti}`)
+      .send({ type: MovementType.TRANSFER_IN, lines: transferInLines });
     expect(receiveRes.status).toBe(201);
 
     // Issuing 20 SECONDS fails even though GOOD has plenty

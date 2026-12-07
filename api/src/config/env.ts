@@ -134,6 +134,26 @@ function validateAppDatabaseUrl(
   }
 }
 
+/**
+ * On Render the owner connection string comes from the database, and only a generated
+ * APP_DB_PASSWORD is configured. Build APP_DATABASE_URL from them: same host and database,
+ * user stockroom_app. An explicit APP_DATABASE_URL always wins.
+ */
+export function withDerivedAppDatabaseUrl(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const explicit = source["APP_DATABASE_URL"]?.trim();
+  const password = source["APP_DB_PASSWORD"];
+  const databaseUrl = source["DATABASE_URL"]?.trim();
+  if (explicit || !password || !databaseUrl) return source;
+  try {
+    const url = new URL(databaseUrl);
+    url.username = "stockroom_app";
+    url.password = encodeURIComponent(password);
+    return { ...source, APP_DATABASE_URL: url.toString() };
+  } catch {
+    return source;
+  }
+}
+
 const EnvSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -141,9 +161,13 @@ const EnvSchema = z
     DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
     /** Restricted non-superuser, NOBYPASSRLS runtime DB connection (required in production). */
     APP_DATABASE_URL: z.string().trim().optional(),
+    /** Password for stockroom_app; when APP_DATABASE_URL is unset, it is built from DATABASE_URL and this. */
+    APP_DB_PASSWORD: z.string().optional(),
     REDIS_URL: z.string().min(1, "REDIS_URL is required"),
     CORS_ORIGIN: z.string().default("http://localhost:5173"),
     WEB_DIST_DIR: z.string().min(1).optional(),
+    /** Reverse proxies in front of the API (1 on Render). Unset when reached directly. */
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).optional(),
     /** Folder for uploaded item files and folder for row reports (git-ignored). */
     UPLOAD_DIR: z.string().min(1).default("uploads"),
     REPORT_DIR: z.string().min(1).default("reports"),
@@ -167,7 +191,7 @@ export type Env = z.infer<typeof EnvSchema>;
 
 /** Reads and validates environment variables once, failing fast with a clear message. */
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
-  const parsed = EnvSchema.safeParse(source);
+  const parsed = EnvSchema.safeParse(withDerivedAppDatabaseUrl(source));
   if (!parsed.success) {
     const problems = parsed.error.issues
       .map((issue) => `${issue.path.join(".")}: ${issue.message}`)

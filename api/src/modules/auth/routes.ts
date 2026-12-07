@@ -1,6 +1,7 @@
 import { Router } from "express";
 import type { Redis } from "ioredis";
 import type { PrismaClient } from "../../generated/prisma/client.js";
+import { isDatabaseConnectivityError } from "./errors.js";
 import type { JwtOptions } from "./jwt.js";
 import {
   AuthError,
@@ -75,6 +76,10 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
           error: err.code,
           message: err.message,
         });
+        return;
+      }
+      if (isDatabaseConnectivityError(err)) {
+        res.status(503).json({ error: "service_unavailable", message: "Sign-in is temporarily unavailable. Try again in a minute." });
         return;
       }
       // Log only error type/safe label; never log credentials, hashes, tokens, or connection strings.

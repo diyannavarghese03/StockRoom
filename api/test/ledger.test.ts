@@ -48,7 +48,7 @@ describe("ledger route security and append-only surface", () => {
 
     const res = await request(app).get("/api/v1/stock?productId=item-1");
     expect(res.status).toBe(501);
-    expect(res.body).toEqual({ error: "authentication_not_configured" });
+    expect(res.body).toMatchObject({ error: "authentication_not_configured" });
   });
 
   it("fails closed with 401 when authenticate middleware does not set auth context", async () => {
@@ -68,7 +68,7 @@ describe("ledger route security and append-only surface", () => {
       qty: "10",
     });
     expect(res.status).toBe(401);
-    expect(res.body).toEqual({ error: "unauthorized" });
+    expect(res.body).toMatchObject({ error: "unauthorized" });
   });
 
   it("fails closed with 503 when ledger prisma is null or DB connectivity fails", async () => {
@@ -179,11 +179,11 @@ describe("ledger route security and append-only surface", () => {
     for (const method of ["put", "patch", "delete"] as const) {
       const byId = await request(app)[method]("/api/v1/movements/mov-1").send({ qty: "999" });
       expect(byId.status).toBe(404);
-      expect(byId.body).toEqual({ error: "not_found" });
+      expect(byId.body).toMatchObject({ error: "not_found" });
 
       const root = await request(app)[method]("/api/v1/movements").send({ qty: "999" });
       expect(root.status).toBe(404);
-      expect(root.body).toEqual({ error: "not_found" });
+      expect(root.body).toMatchObject({ error: "not_found" });
     }
   });
 

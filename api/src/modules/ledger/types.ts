@@ -1,6 +1,6 @@
 import { Decimal } from "decimal.js";
 import { z } from "zod";
-import { MovementType, StockGrade, type UserRole } from "../../generated/prisma/client.js";
+import { MovementType, StockGrade, UserRole } from "../../generated/prisma/client.js";
 
 /**
  * Trusted server-side authentication context populated by Module 1 JWT middleware.
@@ -21,6 +21,42 @@ export interface StockChangedEvent {
 }
 
 export type OnStockChanged = (events: StockChangedEvent[]) => void | Promise<void>;
+
+/**
+ * Which roles may post each movement type (design.md section 7). Enforced inside
+ * postMovement, so every module that writes stock gets the same rule. Approval
+ * limits (rules 6 and 7) are checked by the counts and regrade flows on top of this.
+ */
+export const MOVEMENT_ROLES: Readonly<Record<MovementType, readonly UserRole[]>> = {
+  [MovementType.OPENING]: [UserRole.ADMINISTRATOR],
+  [MovementType.RECEIPT]: [UserRole.ADMINISTRATOR, UserRole.YARD_SUPERVISOR, UserRole.SHOWROOM_MANAGER],
+  [MovementType.ISSUE]: [
+    UserRole.ADMINISTRATOR,
+    UserRole.YARD_SUPERVISOR,
+    UserRole.SHOWROOM_MANAGER,
+    UserRole.SHOWROOM_STAFF,
+  ],
+  [MovementType.TRANSFER_OUT]: [UserRole.ADMINISTRATOR, UserRole.YARD_SUPERVISOR, UserRole.SHOWROOM_MANAGER],
+  [MovementType.TRANSFER_IN]: [UserRole.ADMINISTRATOR, UserRole.YARD_SUPERVISOR, UserRole.SHOWROOM_MANAGER],
+  [MovementType.TRANSFER_SHORT]: [UserRole.ADMINISTRATOR, UserRole.YARD_SUPERVISOR, UserRole.SHOWROOM_MANAGER],
+  [MovementType.CUT]: [UserRole.ADMINISTRATOR, UserRole.YARD_SUPERVISOR],
+  [MovementType.REGRADE]: [UserRole.ADMINISTRATOR, UserRole.YARD_SUPERVISOR, UserRole.SHOWROOM_MANAGER],
+  [MovementType.DISPOSE]: [UserRole.ADMINISTRATOR, UserRole.YARD_SUPERVISOR],
+  [MovementType.COUNT_ADJUST]: [UserRole.ADMINISTRATOR, UserRole.YARD_SUPERVISOR, UserRole.SHOWROOM_MANAGER],
+  [MovementType.REVERSAL]: [UserRole.ADMINISTRATOR],
+};
+
+/** The fixed list of adjustment reasons (BRD rule 9). OTHER needs a note. */
+export const REASON_CODES = [
+  "BREAKAGE",
+  "WASTAGE_IN_CUTTING",
+  "MISCOUNT",
+  "FOUND",
+  "SAMPLE",
+  "THEFT_SUSPECTED",
+  "OTHER",
+] as const;
+export type ReasonCode = (typeof REASON_CODES)[number];
 
 export class LedgerError extends Error {
   readonly status: number;
@@ -144,7 +180,7 @@ export const PostMovementInputSchema = z.object({
   type: MovementTypeEnum,
   reference: z.string().trim().min(1).optional(),
   idempotencyKey: z.string().trim().min(1).optional(),
-  reasonCode: z.string().trim().min(1).optional(),
+  reasonCode: z.enum(REASON_CODES).optional(),
   note: z.string().trim().min(1).optional(),
   approvedBy: z.string().min(1).optional(),
   reversesId: z.string().min(1).optional(),

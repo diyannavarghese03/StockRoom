@@ -20,6 +20,7 @@ import {
   LedgerForbiddenError,
   LedgerNotFoundError,
   LedgerValidationError,
+  MOVEMENT_ROLES,
   PostMovementInputSchema,
   parseExactDecimal,
   type AuthContext,
@@ -27,6 +28,7 @@ import {
   type MovementLineDTO,
   type PostMovementInput,
   type PostMovementResult,
+  type ReasonCode,
   type SiteStockSummaryDTO,
   type StockBucketDTO,
   type StockChangedEvent,
@@ -313,6 +315,16 @@ export async function postMovement(
 ): Promise<PostMovementResult> {
   assertValidContext(ctx);
   const input = validateAndNormalizeInput(rawInput);
+
+  if (!MOVEMENT_ROLES[input.type].includes(ctx.role)) {
+    throw new LedgerForbiddenError(
+      "role_not_authorized",
+      `Role ${ctx.role} cannot post ${input.type} movements`,
+    );
+  }
+  if (input.reasonCode === "OTHER" && !input.note) {
+    throw new LedgerValidationError("note_required", 'Reason "OTHER" needs a note (BRD rule 9)');
+  }
 
   if (input.idempotencyKey) {
     const existing = await tx.movement.findUnique({
@@ -636,11 +648,39 @@ export async function reverseMovement(
   input: {
     reference?: string;
     idempotencyKey?: string;
-    reasonCode?: string;
+    reasonCode?: ReasonCode;
     note?: string;
   } = {},
 ): Promise<PostMovementResult> {
   assertValidContext(ctx);
+  // Checked here as well as in postMovement, so a replayed retry below is refused too.
+  if (!MOVEMENT_ROLES[MovementType.REVERSAL].includes(ctx.role)) {
+    throw new LedgerForbiddenError(
+      "role_not_authorized",
+      `Role ${ctx.role} cannot post ${MovementType.REVERSAL} movements`,
+    );
+  }
+
+  // A retried reversal (same Idempotency-Key) returns the reversal it already made,
+  // instead of failing with already_reversed.
+  if (input.idempotencyKey) {
+    const replay = await tx.movement.findUnique({
+      where: {
+        companyId_idempotencyKey: { companyId: ctx.companyId, idempotencyKey: input.idempotencyKey },
+      },
+      include: movementWithLinesInclude,
+    });
+    if (replay) {
+      if (replay.reversesId !== movementId) {
+        throw new LedgerConflictError(
+          "idempotency_key_reused",
+          "This Idempotency-Key was already used for a different request",
+        );
+      }
+      return { movement: formatMovement(replay), replayed: true, changedEvents: [] };
+    }
+  }
+
   const original = await tx.movement.findUnique({
     where: { id_companyId: { id: movementId, companyId: ctx.companyId } },
     include: movementWithLinesInclude,

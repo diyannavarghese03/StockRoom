@@ -30,6 +30,12 @@ export interface AppDeps {
   auth?: AuthRouterDeps;
   /** Optional Stock Movement Ledger router dependencies. */
   ledger?: LedgerRouterDeps;
+  /**
+   * Number of reverse proxies in front of the API (Express "trust proxy"). Render has one,
+   * so the login rate limit sees the caller's IP rather than the proxy's. Leave unset when
+   * the API is reached directly, or callers could fake their IP with X-Forwarded-For.
+   */
+  trustProxyHops?: number;
 }
 
 const PROBE_TIMEOUT_MS = 2000;
@@ -52,6 +58,7 @@ async function probe(check: HealthProbe): Promise<"up" | "down"> {
 export function createApp(deps: AppDeps): Express {
   const app = express();
   app.disable("x-powered-by");
+  if (deps.trustProxyHops) app.set("trust proxy", deps.trustProxyHops);
   app.use(express.json({ limit: "1mb" }));
 
   app.use((req, res, next) => {

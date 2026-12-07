@@ -32,6 +32,7 @@ let notifyStockChanged: (events: Array<{ companyId: string; itemId: string; site
 const app = createApp({
   corsOrigins,
   webDir,
+  trustProxyHops: env.TRUST_PROXY_HOPS,
   probes: {
     database: () => adminPrisma.$queryRaw`SELECT 1`,
     redis: () => redis.ping(),

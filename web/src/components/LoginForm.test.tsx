@@ -50,4 +50,23 @@ describe("LoginForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await vi.waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Can't reach StockRoom"));
   });
+
+  it("shows and hides the password", () => {
+    render(<LoginForm onSignedIn={vi.fn()} login={vi.fn()} />);
+    const input = screen.getByLabelText("Password");
+    expect(input).toHaveAttribute("type", "password");
+    fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+    expect(input).toHaveAttribute("type", "text");
+    fireEvent.click(screen.getByRole("button", { name: "Hide password" }));
+    expect(input).toHaveAttribute("type", "password");
+  });
+
+  it("warns when Caps Lock is on", () => {
+    render(<LoginForm onSignedIn={vi.fn()} login={vi.fn()} />);
+    const input = screen.getByLabelText("Password");
+    fireEvent.keyDown(input, { key: "A", modifierCapsLock: true });
+    expect(screen.getByText("Caps Lock is on.")).toBeInTheDocument();
+    fireEvent.blur(input);
+    expect(screen.queryByText("Caps Lock is on.")).not.toBeInTheDocument();
+  });
 });

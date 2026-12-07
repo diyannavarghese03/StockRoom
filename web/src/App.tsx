@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react";
 import { ItemList } from "./components/ItemList";
 import { LoginForm } from "./components/LoginForm";
-import { SystemStatus } from "./components/SystemStatus";
+import { Wordmark } from "./components/Logo";
+import { StatusPill } from "./components/StatusPill";
 import type { Session, UserRole } from "./lib/api";
 import { clearSession, loadSession, saveSession } from "./lib/session";
 
@@ -37,22 +38,47 @@ export default function App() {
 
   if (!session) {
     return (
-      <main className="shell login-shell">
-        <header>
-          <p className="eyebrow">Kovai Build Mart</p>
-          <h1>StockRoom</h1>
-          <p className="lede">Stock control for the yards and showrooms.</p>
-        </header>
-        <section aria-labelledby="signin-heading" className="card">
-          <h2 id="signin-heading">Sign in</h2>
-          {notice && <p className="notice">{notice}</p>}
-          <LoginForm onSignedIn={signIn} />
-        </section>
-        <details className="system-details">
-          <summary>System status</summary>
-          <SystemStatus />
-        </details>
-      </main>
+      <div className="login-page">
+        <aside className="login-brand" aria-label="About StockRoom">
+          <div className="login-brand-inner">
+            <Wordmark />
+            <div className="login-pitch">
+              <p className="eyebrow">Kovai Build Mart</p>
+              <p className="login-headline">Stock you can trust, from yard to showroom.</p>
+              <ul className="login-points">
+                <li>Every change is recorded with who made it and when.</li>
+                <li>Steel by kilogram or bar, tiles by box or square metre.</li>
+                <li>Good stock, seconds and scrap are always kept apart.</li>
+              </ul>
+            </div>
+            <svg className="login-stack" viewBox="0 0 240 120" aria-hidden="true">
+              <rect x="0" y="96" width="240" height="18" rx="3" />
+              <rect x="18" y="74" width="204" height="18" rx="3" />
+              <rect x="40" y="52" width="160" height="18" rx="3" />
+              <rect x="66" y="30" width="108" height="18" rx="3" />
+              <rect x="94" y="8" width="52" height="18" rx="3" />
+            </svg>
+          </div>
+        </aside>
+        <main className="login-main">
+          <div className="login-panel">
+            <div className="login-mobile-brand">
+              <Wordmark />
+              <p className="eyebrow login-mobile-client">Kovai Build Mart</p>
+            </div>
+            <h1 className="login-title">Sign in</h1>
+            <p className="login-subtitle">Use the login your administrator gave you.</p>
+            {notice && (
+              <p className="notice" role="status">
+                {notice}
+              </p>
+            )}
+            <LoginForm onSignedIn={signIn} />
+            <p className="login-help">Forgot your password? Ask your administrator.</p>
+            <StatusPill />
+          </div>
+        </main>
+      </div>
     );
   }
 
@@ -60,7 +86,7 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <span className="brand-name">StockRoom</span>
+          <Wordmark />
           <span className="brand-client">Kovai Build Mart</span>
         </div>
         <div className="user">

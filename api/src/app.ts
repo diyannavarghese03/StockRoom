@@ -7,7 +7,7 @@ import { createAuthRouter, type AuthRouterDeps } from "./modules/auth/routes.js"
 import { createLedgerRouter, type LedgerRouterDeps } from "./modules/ledger/routes.js";
 import { createItemsRouter, type ItemsRouterDeps } from "./modules/items/routes.js";
 import { createImportsRouter, type ImportsRouterDeps } from "./modules/loader/routes.js";
-
+import { createCountsRouter, type CountsRouterDeps,} from "./modules/counts/routers.js";
 /** A dependency the health check probes. Resolves when up, rejects when down. */
 export type HealthProbe = () => Promise<unknown>;
 
@@ -32,6 +32,8 @@ export interface AppDeps {
   imports?: ImportsRouterDeps;
   /** Write one log line per API request (id, method, path, status, time). */
   logRequests?: boolean;
+  /** Stock Counts router dependencies. */
+  counts?: CountsRouterDeps;
   /**
    * Number of reverse proxies in front of the API (Express "trust proxy"). Render has one,
    * so the login rate limit sees the caller's IP rather than the proxy's. Leave unset when
@@ -64,7 +66,7 @@ export function createApp(deps: AppDeps): Express {
   app.use(requestContext());
   if (deps.logRequests) app.use(accessLog());
   if (deps.trustProxyHops) app.set("trust proxy", deps.trustProxyHops);
-  app.use(express.json({ limit: "1mb" }));
+      app.use(express.json({ limit: "1mb" }));
 
   app.use((req, res, next) => {
     const origin = req.headers.origin;
@@ -109,7 +111,9 @@ export function createApp(deps: AppDeps): Express {
   if (deps.imports) {
     app.use("/api/v1", createImportsRouter(deps.imports));
   }
-
+  if (deps.counts) {
+  app.use("/api/v1/counts", createCountsRouter(deps.counts));
+}
   if (deps.ledger) {
     app.use("/api/v1", createLedgerRouter(deps.ledger));
   }

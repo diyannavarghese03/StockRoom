@@ -19,6 +19,7 @@ import {
 import {
   LedgerBusyError,
   LedgerForbiddenError,
+  LedgerNotFoundError,
   LedgerValidationError,
   parseExactDecimal,
 } from "../src/modules/ledger/types.js";
@@ -46,6 +47,71 @@ describe("parseExactDecimal", () => {
 });
 
 describe("ledger route security and append-only surface", () => {
+  it("excludes movements containing lines in the caller's blind count scope", async () => {
+    const findMany = vi.fn(async () => []);
+    const mockTx = {
+      count: {
+        findMany: vi.fn(async () => [
+          { siteId: "site-1", locationId: null, categoryId: "category-1" },
+          { siteId: "site-2", locationId: null, categoryId: null },
+        ]),
+      },
+      movement: { findMany },
+    } as unknown as Prisma.TransactionClient;
+
+    await listMovements(mockTx, {
+      companyId: "comp-1",
+      userId: "counter-1",
+      role: UserRole.ADMINISTRATOR,
+    });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          AND: [
+            {
+              NOT: {
+                lines: {
+                  some: {
+                    OR: [
+                      { siteId: "site-1", item: { categoryId: "category-1" } },
+                      { siteId: "site-2" },
+                    ],
+                  },
+                },
+              },
+            },
+          ],
+        }),
+      }),
+    );
+  });
+
+  it("returns not found for a movement containing a line in the caller's blind scope", async () => {
+    const mockTx = {
+      movement: {
+        findUnique: vi.fn(async () => ({
+          id: "movement-1",
+          lines: [{ siteId: "site-1" }],
+        })),
+      },
+      count: {
+        findMany: vi.fn(async () => [
+          { siteId: "site-1", locationId: "location-1", categoryId: null },
+        ]),
+      },
+      movementLine: { count: vi.fn(async () => 1) },
+    } as unknown as Prisma.TransactionClient;
+
+    await expect(
+      getMovementById(mockTx, {
+        companyId: "comp-1",
+        userId: "counter-1",
+        role: UserRole.ADMINISTRATOR,
+      }, "movement-1"),
+    ).rejects.toBeInstanceOf(LedgerNotFoundError);
+  });
+
   it("fails closed with 501 when authentication middleware is not configured", async () => {
     const app = createApp({
       corsOrigins: [],

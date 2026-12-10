@@ -144,16 +144,13 @@ function isBucketBlinded(
 }
 
 /** Movement-line filter matching every line inside a blind scope, or null when nothing is blind. */
+/** Movement-line filter matching every line inside a blind scope, or null when nothing is blind. */
 function blindLineFilter(scopes: readonly BlindScope[]): Prisma.MovementLineWhereInput | null {
-  const clauses: Prisma.MovementLineWhereInput[] = scopes.flatMap((s) => {
-    if (s.locationId === null && s.categoryId === null) {
-      return [{ siteId: s.siteId }];
-    }
-    return [
-      ...(s.locationId ? [{ siteId: s.siteId, locationId: s.locationId }] : []),
-      ...(s.categoryId ? [{ siteId: s.siteId, item: { categoryId: s.categoryId } }] : []),
-    ];
-  });
+  const clauses: Prisma.MovementLineWhereInput[] = scopes.flatMap((s) => [
+    ...(s.locationId === null && s.categoryId === null ? [{ siteId: s.siteId }] : []),
+    ...(s.locationId ? [{ siteId: s.siteId, locationId: s.locationId }] : []),
+    ...(s.categoryId ? [{ siteId: s.siteId, item: { categoryId: s.categoryId } }] : []),
+  ]);
   return clauses.length > 0 ? { OR: clauses } : null;
 }
 
@@ -1036,11 +1033,10 @@ export async function listMovements(
   if (filter.itemId || filter.siteId) {
     lineFilters.push({ lines: { some: { itemId: filter.itemId, siteId: filter.siteId } } });
   }
-  const blindFilter = blindLineFilter(await loadBlindScopes(tx, ctx));
+    const blindFilter = blindLineFilter(await loadBlindScopes(tx, ctx));
   if (blindFilter) {
     lineFilters.push({ NOT: { lines: { some: blindFilter } } });
   }
-
   const rows = await tx.movement.findMany({
     where: {
       companyId: ctx.companyId,
@@ -1067,7 +1063,15 @@ export async function getMovementById(
   if (!row) {
     throw new LedgerNotFoundError(`Movement ${movementId} not found`);
   }
-
+  const blindFilter = blindLineFilter(await loadBlindScopes(tx, ctx));
+  if (blindFilter) {
+    const hidden = await tx.movementLine.count({
+      where: { companyId: ctx.companyId, movementId: row.id, ...blindFilter },
+    });
+    if (hidden > 0) {
+      throw new LedgerNotFoundError(`Movement ${movementId} not found`);
+    }
+  }
   if (ctx.role !== UserRole.ADMINISTRATOR) {
     const allowedSites = new Set(ctx.allowedSiteIds ?? []);
     const lineSiteIds = [...new Set(row.lines.map((line) => line.siteId))];
@@ -1087,16 +1091,6 @@ export async function getMovementById(
           `User is not authorized for site ${siteId}`,
         );
       }
-    }
-  }
-
-  const blindFilter = blindLineFilter(await loadBlindScopes(tx, ctx));
-  if (blindFilter) {
-    const hidden = await tx.movementLine.count({
-      where: { companyId: ctx.companyId, movementId: row.id, ...blindFilter },
-    });
-    if (hidden > 0) {
-      throw new LedgerNotFoundError(`Movement ${movementId} not found`);
     }
   }
 

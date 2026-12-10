@@ -78,6 +78,8 @@ model Company {
   itemUnits      ItemUnit[]
   transfers      Transfer[]
   transferLines  TransferLine[]
+  stockRequests     StockRequest[]
+  stockRequestLines StockRequestLine[]
   counts         Count[]
   countlines     CountLine[]
   movements      Movement[]
@@ -102,11 +104,13 @@ model Site {
   company       Company        @relation(fields: [companyId], references: [id])
   transfersFrom Transfer[]     @relation("TransferFrom")
   transfersTo   Transfer[]     @relation("TransferTo")
-  locations     Location[]
-  userSites     UserSite[]
-  Count         Count[]
-  movementLines MovementLine[]
-  stockBalances StockBalance[]
+  stockRequestsFrom StockRequest[] @relation("StockRequestFrom")
+  stockRequestsTo   StockRequest[] @relation("StockRequestTo")
+  locations         Location[]
+  userSites         UserSite[]
+  Count             Count[]
+  movementLines     MovementLine[]
+  stockBalances     StockBalance[]
 
   @@unique([id, companyId])
   @@unique([companyId, code])
@@ -261,9 +265,10 @@ model Item {
   units         ItemUnit[]
   sourceKeys    ItemSourceKey[]
   transferLines TransferLine[]
-  CountLines    CountLine[]
-  movementLines MovementLine[]
-  stockBalances StockBalance[]
+  stockRequestLines StockRequestLine[]
+  CountLines        CountLine[]
+  movementLines     MovementLine[]
+  stockBalances     StockBalance[]
 
   @@unique([id, companyId])
   @@unique([companyId, code])
@@ -312,6 +317,7 @@ enum TransferStatus {
   SHORT_OPEN
   CLOSED
 }
+
 // ---------------------------------------------------------------------------
 // Transfer and Count schema -module 3 Diya
 //---------------------------------------------------------------------------
@@ -367,6 +373,38 @@ model TransferLine {
 
   @@index([companyId, transferId])
   @@map("transfer_line")
+}
+
+model StockRequest {
+  id         Int    @id @default(autoincrement())
+  companyId  String @map("company_id")
+  fromSiteId String @map("from_site_id")
+  toSiteId   String @map("to_site_id")
+  status     String
+
+  company  Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  fromSite Site              @relation("StockRequestFrom", fields: [fromSiteId, companyId], references: [id, companyId], onDelete: Restrict)
+  toSite   Site              @relation("StockRequestTo", fields: [toSiteId, companyId], references: [id, companyId], onDelete: Restrict)
+  lines    StockRequestLine[]
+
+  @@unique([id, companyId])
+  @@index([companyId, status])
+  @@map("stock_request")
+}
+
+model StockRequestLine {
+  id        Int     @id @default(autoincrement())
+  companyId String  @map("company_id")
+  requestId Int     @map("request_id")
+  itemId    String  @map("item_id")
+  qty       Decimal @db.Decimal(14, 3)
+
+  company Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  request StockRequest @relation(fields: [requestId, companyId], references: [id, companyId], onDelete: Restrict)
+  item    Item         @relation(fields: [itemId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@index([companyId, requestId])
+  @@map("stock_request_line")
 }
 
 enum CountStatus {

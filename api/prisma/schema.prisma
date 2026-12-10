@@ -128,6 +128,7 @@ model Location {
   CountLines       CountLine[]
   movementLines    MovementLine[]
   stockBalances    StockBalance[]
+  counts Count[]
 
   @@unique([id, companyId])
   @@unique([siteId, code])
@@ -149,6 +150,7 @@ model AppUser {
   sites             UserSite[]
   countsCounted     Count[]    @relation("CountCounter")
   countsApproved    Count[]    @relation("CountApprover")
+  countsRejected    Count[]    @relation("CountRejecter")
   loadedTransfers   Transfer[]
   movements         Movement[] @relation("MovementActor")
   approvedMovements Movement[] @relation("MovementApprover")
@@ -187,6 +189,7 @@ model Category {
 
   company Company @relation(fields: [companyId], references: [id])
   items   Item[]
+  counts Count[]
 
   @@unique([id, companyId])
   @@unique([companyId, name])
@@ -201,6 +204,7 @@ model Brand {
 
   company Company @relation(fields: [companyId], references: [id])
   items   Item[]
+  
 
   @@unique([id, companyId])
   @@unique([companyId, name])
@@ -382,7 +386,8 @@ model Count {
   id        String @id @default(uuid())
   companyId String @map("company_id")
   siteId    String @map("site_id")
-
+  locationId String? @map("location_id") // set when scope = LOCATION
+  categoryId String? @map("category_id") // set when scope = CATEGORY
   scope  CountScope
   status CountStatus @default(OPEN)
 
@@ -393,15 +398,23 @@ model Count {
   submittedAt DateTime? @map("submitted_at")
   approvedAt  DateTime? @map("approved_at")
   postedAt    DateTime? @map("posted_at")
+  rejectedBy      String?   @map("rejected_by")
+  rejectedAt      DateTime? @map("rejected_at")
+  rejectionReason String?   @map("rejection_reason")
 
   company  Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
   site     Site        @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  location Location? @relation(fields: [locationId, companyId], references: [id, companyId], onDelete: Restrict)
+  category Category? @relation(fields: [categoryId, companyId], references: [id, companyId], onDelete: Restrict)
   counter  AppUser     @relation("CountCounter", fields: [countedBy, companyId], references: [id, companyId], onDelete: Restrict)
   approver AppUser?    @relation("CountApprover", fields: [approvedBy, companyId], references: [id, companyId], onDelete: Restrict)
+
+  rejecter AppUser? @relation("CountRejecter", fields: [rejectedBy, companyId], references: [id, companyId], onDelete: Restrict)
   lines    CountLine[]
 
   @@unique([id, companyId])
   @@index([companyId, siteId, status])
+  @@index([companyId, countedBy, status])
   @@map("count")
 }
 

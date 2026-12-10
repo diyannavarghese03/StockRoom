@@ -4,6 +4,7 @@ import {
   MovementType,
   Prisma,
   SiteKind,
+  CountStatus,
   StockGrade,
   UserRole,
   type PrismaClient,
@@ -34,6 +35,7 @@ import {
   type StockChangedEvent,
   type StockOnHandResult,
   type StockQuery,
+  type StockReadOptions,
 } from "./types.js";
 
 const movementWithLinesInclude = {
@@ -105,7 +107,44 @@ function isSiteAuthorizedForActor(
   ctx: AuthContext,
   site: { id: string; kind: SiteKind; active: boolean },
   allowedSites: ReadonlySet<string>,
+): 
+/** A counter's own OPEN or SUBMITTED count hides stock figures for its scope (BRD R24). */
+const BLIND_COUNT_STATUSES = [CountStatus.OPEN, CountStatus.SUBMITTED];
+
+interface BlindScope {
+  siteId: string;
+  locationId: string | null;
+  categoryId: string | null;
+}
+
+async function loadBlindScopes(tx: Prisma.TransactionClient, ctx: AuthContext): Promise<BlindScope[]> {
+  return tx.count.findMany({
+    where: { companyId: ctx.companyId, countedBy: ctx.userId, status: { in: BLIND_COUNT_STATUSES } },
+    select: { siteId: true, locationId: true, categoryId: true },
+  });
+}
+
+function isBucketBlinded(
+  scopes: readonly BlindScope[],
+  bucket: { siteId: string; locationId: string; categoryId: string },
 ): boolean {
+  return scopes.some(
+    (s) =>
+      s.siteId === bucket.siteId &&
+      ((s.locationId !== null && s.locationId === bucket.locationId) ||
+        (s.categoryId !== null && s.categoryId === bucket.categoryId)),
+  );
+}
+
+/** Movement-line filter matching every line inside a blind scope, or null when nothing is blind. */
+function blindLineFilter(scopes: readonly BlindScope[]): Prisma.MovementLineWhereInput | null {
+  const clauses: Prisma.MovementLineWhereInput[] = scopes.flatMap((s) => [
+    ...(s.locationId ? [{ siteId: s.siteId, locationId: s.locationId }] : []),
+    ...(s.categoryId ? [{ siteId: s.siteId, item: { categoryId: s.categoryId } }] : []),
+  ]);
+  return clauses.length > 0 ? { OR: clauses } : null;
+}
+boolean {
   if (ctx.role === UserRole.ADMINISTRATOR) return true;
   if (site.kind === SiteKind.TRANSIT) return site.active;
   return site.active && allowedSites.has(site.id);

@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -50,7 +50,7 @@ beforeAll(async () => {
     await c.query(`CREATE DATABASE ${dbName} OWNER ${ownerRole}`);
   });
   const ownerUrl = urlFor(ownerRole, ownerPassword, dbName);
-  execFileSync("npx", ["prisma", "migrate", "deploy"], {
+  execSync("prisma migrate deploy", {
     env: { ...process.env, DATABASE_URL: ownerUrl },
     stdio: "pipe",
   });

@@ -9,6 +9,8 @@ export interface CreateCountData {
   companyId: string;
   siteId: string;
   scope: CountScope;
+  locationId: string | null;
+  categoryId: string | null;
   countedBy: string;
 }
 
@@ -16,6 +18,8 @@ export interface CountDTO {
   id: string;
   siteId: string;
   scope: CountScope;
+  locationId: string | null;
+  categoryId: string | null;
   status: CountStatus;
   countedBy: string;
 }
@@ -25,6 +29,8 @@ export interface CountSummaryDTO {
   id: string;
   siteId: string;
   scope: CountScope;
+  locationId: string | null;
+  categoryId: string | null;
   status: CountStatus;
   countedBy: string;
   approvedBy: string | null;
@@ -85,6 +91,9 @@ export interface NewCountLine {
 export interface LockedCountRow {
   id: string;
   site_id: string;
+  scope: CountScope;
+  location_id: string | null;
+  category_id: string | null;
   status: CountStatus;
   counted_by: string;
   approved_by: string | null;
@@ -110,6 +119,8 @@ const summarySelect = {
   id: true,
   siteId: true,
   scope: true,
+  locationId: true,
+  categoryId: true,
   status: true,
   countedBy: true,
   approvedBy: true,
@@ -137,6 +148,8 @@ function toSummary(row: SummaryRow): CountSummaryDTO {
     id: row.id,
     siteId: row.siteId,
     scope: row.scope,
+    locationId: row.locationId,
+    categoryId: row.categoryId,
     status: row.status,
     countedBy: row.countedBy,
     approvedBy: row.approvedBy,
@@ -160,6 +173,8 @@ export async function createOpenCount(
       companyId: data.companyId,
       siteId: data.siteId,
       scope: data.scope,
+      locationId: data.locationId,
+      categoryId: data.categoryId,
       countedBy: data.countedBy,
       status: CountStatus.OPEN,
     },
@@ -167,6 +182,8 @@ export async function createOpenCount(
       id: true,
       siteId: true,
       scope: true,
+      locationId: true,
+      categoryId: true,
       status: true,
       countedBy: true,
     },
@@ -183,7 +200,15 @@ export async function lockCountById(
   countId: string,
 ): Promise<LockedCountRow | null> {
   const rows = await tx.$queryRaw<LockedCountRow[]>`
-    SELECT "id", "site_id", "status"::text AS "status", "counted_by", "approved_by"
+    SELECT
+      "id",
+      "site_id",
+      "scope"::text AS "scope",
+      "location_id",
+      "category_id",
+      "status"::text AS "status",
+      "counted_by",
+      "approved_by"
     FROM "count"
     WHERE "id" = ${countId}
       AND "company_id" = ${companyId}
@@ -228,10 +253,10 @@ export async function findItemsByIds(
   tx: Prisma.TransactionClient,
   companyId: string,
   itemIds: string[],
-): Promise<Array<{ id: string; active: boolean; tracksPieces: boolean }>> {
+): Promise<Array<{ id: string; active: boolean; tracksPieces: boolean; categoryId: string }>> {
   return tx.item.findMany({
     where: { companyId, id: { in: itemIds } },
-    select: { id: true, active: true, tracksPieces: true },
+    select: { id: true, active: true, tracksPieces: true, categoryId: true },
   });
 }
 
@@ -398,7 +423,7 @@ export async function markSubmitted(
   return toSummary(row);
 }
 
-export async function markApproved(
+export async function markApprovedAndPosted(
   tx: Prisma.TransactionClient,
   companyId: string,
   countId: string,
@@ -406,7 +431,12 @@ export async function markApproved(
 ): Promise<CountSummaryDTO> {
   const row = await tx.count.update({
     where: { id_companyId: { id: countId, companyId } },
-    data: { status: CountStatus.APPROVED, approvedBy: approverId, approvedAt: new Date() },
+    data: {
+      status: CountStatus.POSTED,
+      approvedBy: approverId,
+      approvedAt: new Date(),
+      postedAt: new Date(),
+    },
     select: summarySelect,
   });
   return toSummary(row);

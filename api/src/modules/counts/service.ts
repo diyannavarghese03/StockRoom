@@ -4,7 +4,7 @@ import {
   MovementType,
   StockGrade,
   UserRole,
-  type CountScope,
+  CountScope,
   type PrismaClient,
 } from "../../generated/prisma/client.js";
 import { withCompany } from "../../lib/with-company.js";
@@ -32,7 +32,7 @@ import {
   listCounts as listCountRows,
   listLineRecords,
   lockCountById,
-  markApproved,
+  markApprovedAndPosted,
   markPosted,
   markRejected,
   markSubmitted,
@@ -60,6 +60,8 @@ export class CountError extends Error {
 export interface CreateCountInput {
   siteId: string;
   scope: CountScope;
+  locationId?: string;
+  categoryId?: string;
 }
 
 export interface AddCountLineInput {
@@ -195,6 +197,19 @@ function requireApprover(auth: AuthContext, siteId: string): void {
   }
 }
 
+function requireCountScopeTarget(count: LockedCountRow): void {
+  const validTarget =
+    (count.scope === CountScope.LOCATION && count.location_id !== null && count.category_id === null) ||
+    (count.scope === CountScope.CATEGORY && count.category_id !== null && count.location_id === null);
+  if (!validTarget) {
+    throw new CountError(
+      409,
+      "count_scope_unconfigured",
+      "This count has no valid location or category target; create a new count",
+    );
+  }
+}
+
 function parseLines(input: AddCountLinesInput): ParsedLine[] {
   if (input.lines.length === 0 || input.lines.length > MAX_LINES_PER_REQUEST) {
     throw new CountError(400, "invalid_lines", `Send between 1 and ${MAX_LINES_PER_REQUEST} lines`);
@@ -256,6 +271,36 @@ function lineVariance(rec: CountLineRecord): { qty: Decimal; pieces: number | nu
   return { qty, pieces };
 }
 
+function buildAdjustmentLines(
+  records: CountLineRecord[],
+  siteId: string,
+): PostMovementInput["lines"] {
+  const lines: PostMovementInput["lines"] = [];
+  for (const rec of records) {
+    const variance = lineVariance(rec);
+    if (variance.qty.isZero()) {
+      if (variance.pieces !== null && variance.pieces !== 0) {
+        throw new CountError(
+          409,
+          "unpostable_variance",
+          `Item ${rec.itemCode}: pieces differ but the quantity matches, so it cannot be posted`,
+        );
+      }
+      continue;
+    }
+    lines.push({
+      itemId: rec.itemId,
+      siteId,
+      locationId: rec.locationId,
+      grade: rec.grade,
+      lengthMm: rec.lengthMm,
+      qty: variance.qty.toFixed(),
+      pieces: rec.tracksPieces && variance.pieces ? variance.pieces : undefined,
+    });
+  }
+  return lines;
+}
+
 function toReviewLine(rec: CountLineRecord): CountReviewLineDTO {
   const variance = lineVariance(rec);
   return {
@@ -299,14 +344,50 @@ export function createCountService(deps: CountServiceDeps) {
         throw new CountError(403, "site_not_permitted", "You are not assigned to this site");
       }
 
-      return withCompany(deps.appPrisma, auth.companyId, (tx) =>
-        createOpenCount(tx, {
+      return withCompany(deps.appPrisma, auth.companyId, async (tx) => {
+        let locationId: string | null = null;
+        let categoryId: string | null = null;
+
+        if (input.scope === CountScope.LOCATION) {
+          if (!input.locationId || input.categoryId) {
+            throw new CountError(400, "invalid_count_scope", "A LOCATION count requires only locationId");
+          }
+          const location = await tx.location.findFirst({
+            where: {
+              id: input.locationId,
+              companyId: auth.companyId,
+              siteId: input.siteId,
+              active: true,
+            },
+            select: { id: true },
+          });
+          if (!location) {
+            throw new CountError(404, "location_not_found", "Location not found or inactive at this site");
+          }
+          locationId = location.id;
+        } else {
+          if (!input.categoryId || input.locationId) {
+            throw new CountError(400, "invalid_count_scope", "A CATEGORY count requires only categoryId");
+          }
+          const category = await tx.category.findUnique({
+            where: { id_companyId: { id: input.categoryId, companyId: auth.companyId } },
+            select: { id: true },
+          });
+          if (!category) {
+            throw new CountError(404, "category_not_found", "Category not found");
+          }
+          categoryId = category.id;
+        }
+
+        return createOpenCount(tx, {
           companyId: auth.companyId,
           siteId: input.siteId,
           scope: input.scope,
+          locationId,
+          categoryId,
           countedBy: auth.userId,
-        }),
-      );
+        });
+      });
     },
 
     /**
@@ -327,6 +408,7 @@ export function createCountService(deps: CountServiceDeps) {
         if (count.status !== CountStatus.OPEN) {
           throw new CountError(409, "count_not_open", "Lines can only be added while the count is OPEN");
         }
+        requireCountScopeTarget(count);
 
         // Items: must exist in this company and be active.
         const itemIds = [...new Set(lines.map((l) => l.itemId))];
@@ -355,6 +437,12 @@ export function createCountService(deps: CountServiceDeps) {
         // Pieces must match how the item is tracked.
         for (const line of lines) {
           const item = itemById.get(line.itemId)!;
+          if (count.scope === CountScope.LOCATION && line.locationId !== count.location_id) {
+            throw new CountError(400, "line_outside_count_scope", "Line location is outside this count's scope");
+          }
+          if (count.scope === CountScope.CATEGORY && item.categoryId !== count.category_id) {
+            throw new CountError(400, "line_outside_count_scope", "Line item is outside this count's category scope");
+          }
           if (item.tracksPieces && line.countedPieces === null) {
             throw new CountError(400, "pieces_required", `Item ${line.itemId} tracks pieces, so countedPieces is required`);
           }
@@ -375,7 +463,12 @@ export function createCountService(deps: CountServiceDeps) {
         const bucketsByItem = new Map<string, StockBucketDTO[]>();
         for (const itemId of itemIds) {
           try {
-            const stock = await getStockOnHand(tx, auth, { productId: itemId, siteId: count.site_id });
+            const stock = await getStockOnHand(
+              tx,
+              auth,
+              { productId: itemId, siteId: count.site_id },
+              { skipCountBlinding: true },
+            );
             bucketsByItem.set(itemId, stock.buckets);
           } catch (err) {
             throw asCountError(err);
@@ -478,6 +571,7 @@ export function createCountService(deps: CountServiceDeps) {
         if (count.status !== CountStatus.OPEN) {
           throw new CountError(409, "count_not_open", "Only an OPEN count can be submitted");
         }
+        requireCountScopeTarget(count);
 
         const { total, uncounted } = await countLinesByState(tx, auth.companyId, countId);
         if (total === 0) {
@@ -493,12 +587,15 @@ export function createCountService(deps: CountServiceDeps) {
     },
 
     /**
-     * Step 5. The counter can never approve their own count. A showroom manager or yard
-     * supervisor can approve only when every line is within 0.5% of expected; anything
-     * larger, or any line with expected = 0, needs an administrator (R25, rule 6).
+     * Step 5. Approval, the COUNT_ADJUST movement, and the final POSTED state are atomic:
+     * a failed ledger write rolls back the approval too (design.md §4.5).
      */
-    async approveCount(auth: AuthContext, countId: string): Promise<CountSummaryDTO> {
-      return withCompany(deps.appPrisma, auth.companyId, async (tx) => {
+    async approveCount(
+      auth: AuthContext,
+      countId: string,
+      input: PostCountInput = {},
+    ): Promise<CountSummaryDTO> {
+      const outcome = await withCompany(deps.appPrisma, auth.companyId, async (tx) => {
         const count = await loadLocked(tx, auth, countId);
         requireApprover(auth, count.site_id);
         if (count.counted_by === auth.userId) {
@@ -507,12 +604,43 @@ export function createCountService(deps: CountServiceDeps) {
         if (count.status !== CountStatus.SUBMITTED) {
           throw new CountError(409, "count_not_submitted", "Only a SUBMITTED count can be approved");
         }
+        requireCountScopeTarget(count);
 
         const records = await listLineRecords(tx, auth.companyId, countId);
         assertWithinApprovalLimit(auth.role, records);
+        const movementLines = buildAdjustmentLines(records, count.site_id);
 
-        return markApproved(tx, auth.companyId, countId, auth.userId);
+        let changedEvents: StockChangedEvent[] = [];
+        if (movementLines.length > 0) {
+          try {
+            const result = await postMovement(tx, auth, {
+              type: MovementType.COUNT_ADJUST,
+              reference: `COUNT-${countId}`,
+              idempotencyKey: `count-post:${countId}`,
+              reasonCode: input.reasonCode ?? "MISCOUNT",
+              note: input.note,
+              approvedBy: auth.userId,
+              lines: movementLines,
+            });
+            changedEvents = result.changedEvents;
+          } catch (err) {
+            throw asCountError(err);
+          }
+        }
+
+        return {
+          summary: await markApprovedAndPosted(tx, auth.companyId, countId, auth.userId),
+          changedEvents,
+        };
       });
+
+      if (outcome.changedEvents.length > 0 && deps.onStockChanged) {
+        await Promise.resolve(deps.onStockChanged(outcome.changedEvents)).catch((err) => {
+          console.error("[counts] failed to publish stock.changed", err);
+        });
+      }
+
+      return outcome.summary;
     },
 
     async rejectCount(auth: AuthContext, countId: string, input: RejectCountInput): Promise<CountSummaryDTO> {
@@ -530,10 +658,9 @@ export function createCountService(deps: CountServiceDeps) {
     },
 
     /**
-     * Step 6. Posts counted - expected for every line that differs as ONE COUNT_ADJUST
-     * movement through the existing ledger, in the same transaction that marks the count POSTED.
-     * It posts the difference, not "set stock to the counted figure": sales continue during
-     * a count (R26), and those sales must stay.
+     * Recovery path for counts approved before approval began posting atomically.
+     * New approvals post through approveCount. It posts the difference, not "set stock
+     * to the counted figure": sales continue during a count (R26), and those sales must stay.
      */
     async postCount(auth: AuthContext, countId: string, input: PostCountInput): Promise<PostCountResult> {
       const outcome = await withCompany(deps.appPrisma, auth.companyId, async (tx) => {
@@ -542,31 +669,10 @@ export function createCountService(deps: CountServiceDeps) {
         if (count.status !== CountStatus.APPROVED || !count.approved_by) {
           throw new CountError(409, "count_not_approved", "Only an APPROVED count can be posted");
         }
+        requireCountScopeTarget(count);
 
         const records = await listLineRecords(tx, auth.companyId, countId);
-        const movementLines: PostMovementInput["lines"] = [];
-        for (const rec of records) {
-          const variance = lineVariance(rec);
-          if (variance.qty.isZero()) {
-            if (variance.pieces !== null && variance.pieces !== 0) {
-              throw new CountError(
-                409,
-                "unpostable_variance",
-                `Item ${rec.itemCode}: pieces differ but the quantity matches, so it cannot be posted`,
-              );
-            }
-            continue;
-          }
-          movementLines.push({
-            itemId: rec.itemId,
-            siteId: count.site_id,
-            locationId: rec.locationId,
-            grade: rec.grade,
-            lengthMm: rec.lengthMm,
-            qty: variance.qty.toFixed(),
-            pieces: rec.tracksPieces && variance.pieces ? variance.pieces : undefined,
-          });
-        }
+        const movementLines = buildAdjustmentLines(records, count.site_id);
 
         let movementId: string | null = null;
         let changedEvents: StockChangedEvent[] = [];

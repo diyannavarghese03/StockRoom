@@ -76,8 +76,9 @@ const app = createApp({
     onStockChanged: (events) => notifyStockChanged(events),
   },
    counts: {
-    appPrisma,
+    prisma: appPrisma,
     authenticate,
+    onStockChanged: (events) => notifyStockChanged(events),
   },
 });
 

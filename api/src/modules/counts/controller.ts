@@ -6,10 +6,10 @@ import { CountError, type createCountService } from "./service.js";
 import {
   parseActionBody,
   parseAddLinesBody,
+  parseCountAdjustmentBody,
   parseCountId,
   parseCreateCountBody,
   parseListCountsQuery,
-  parsePostBody,
   parseRejectBody,
 } from "./validator.js";
 
@@ -111,8 +111,8 @@ export function createCountController(service: CountService) {
     try {
       const auth = getAuth(res);
       const countId = parseCountId(req.params.countId);
-      parseActionBody(req.body);
-      res.json(await service.approveCount(auth, countId));
+      const input = parseCountAdjustmentBody(req.body);
+      res.json(await service.approveCount(auth, countId, input));
     } catch (err) {
       handleError(err, res);
     }
@@ -133,7 +133,7 @@ export function createCountController(service: CountService) {
     try {
       const auth = getAuth(res);
       const countId = parseCountId(req.params.countId);
-      const input = parsePostBody(req.body);
+      const input = parseCountAdjustmentBody(req.body);
       res.json(await service.postCount(auth, countId, input));
     } catch (err) {
       handleError(err, res);

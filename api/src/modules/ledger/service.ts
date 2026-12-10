@@ -107,7 +107,12 @@ function isSiteAuthorizedForActor(
   ctx: AuthContext,
   site: { id: string; kind: SiteKind; active: boolean },
   allowedSites: ReadonlySet<string>,
-): 
+): boolean {
+  if (ctx.role === UserRole.ADMINISTRATOR) return true;
+  if (site.kind === SiteKind.TRANSIT) return site.active;
+  return site.active && allowedSites.has(site.id);
+}
+
 /** A counter's own OPEN or SUBMITTED count hides stock figures for its scope (BRD R24). */
 const BLIND_COUNT_STATUSES = [CountStatus.OPEN, CountStatus.SUBMITTED];
 
@@ -128,10 +133,12 @@ function isBucketBlinded(
   scopes: readonly BlindScope[],
   bucket: { siteId: string; locationId: string; categoryId: string },
 ): boolean {
+  // Legacy active counts without a target conservatively blind the whole site.
   return scopes.some(
     (s) =>
       s.siteId === bucket.siteId &&
-      ((s.locationId !== null && s.locationId === bucket.locationId) ||
+      ((s.locationId === null && s.categoryId === null) ||
+        (s.locationId !== null && s.locationId === bucket.locationId) ||
         (s.categoryId !== null && s.categoryId === bucket.categoryId)),
   );
 }
@@ -143,11 +150,6 @@ function blindLineFilter(scopes: readonly BlindScope[]): Prisma.MovementLineWher
     ...(s.categoryId ? [{ siteId: s.siteId, item: { categoryId: s.categoryId } }] : []),
   ]);
   return clauses.length > 0 ? { OR: clauses } : null;
-}
-boolean {
-  if (ctx.role === UserRole.ADMINISTRATOR) return true;
-  if (site.kind === SiteKind.TRANSIT) return site.active;
-  return site.active && allowedSites.has(site.id);
 }
 
 function isPrismaError(err: unknown, code: string): err is Prisma.PrismaClientKnownRequestError {
@@ -403,7 +405,7 @@ export async function postMovement(
   const [items, sites] = await Promise.all([
     tx.item.findMany({
       where: { companyId: ctx.companyId, id: { in: itemIds } },
-      select: { id: true, tracksPieces: true, active: true },
+      select: { id: true, tracksPieces: true, active: true, categoryId: true },
     }),
     tx.site.findMany({
       where: { companyId: ctx.companyId, id: { in: siteIds } },
@@ -581,13 +583,18 @@ export async function postMovement(
     const nextPieces = locked.pieces + bucket.deltaPieces;
 
     if (nextQty.isNegative() || nextPieces < 0) {
+      const blind = isBucketBlinded(await loadBlindScopes(tx, ctx), {
+        siteId: bucket.siteId,
+        locationId: bucket.locationId,
+        categoryId: itemById.get(bucket.itemId)!.categoryId,
+      });
       throw new InsufficientStockError({
         itemId: bucket.itemId,
         siteId: bucket.siteId,
         locationId: bucket.locationId,
         grade: bucket.grade,
         lengthMm: bucket.lengthMm,
-        available: currentQty.toFixed(),
+        available: blind ? null : currentQty.toFixed(),
         requested: bucket.deltaQty.neg().toFixed(),
       });
     }
@@ -767,16 +774,24 @@ export async function getStockOnHand(
   tx: Prisma.TransactionClient,
   ctx: AuthContext,
   query: StockQuery,
+  options: StockReadOptions = {},
 ): Promise<StockOnHandResult> {
   assertValidContext(ctx);
 
   const item = await tx.item.findUnique({
     where: { id_companyId: { id: query.productId, companyId: ctx.companyId } },
-    select: { id: true, code: true, name: true, baseUnit: true, tracksPieces: true },
+    select: { id: true, code: true, name: true, baseUnit: true, tracksPieces: true, categoryId: true },
   });
   if (!item) {
     throw new LedgerNotFoundError(`Item ${query.productId} not found`);
   }
+  const itemDto = {
+    id: item.id,
+    code: item.code,
+    name: item.name,
+    baseUnit: item.baseUnit,
+    tracksPieces: item.tracksPieces,
+  };
 
   let readableSiteIds: string[] | null = null;
   if (ctx.role !== UserRole.ADMINISTRATOR) {
@@ -804,13 +819,14 @@ export async function getStockOnHand(
       return {
         companyId: ctx.companyId,
         productId: item.id,
-        item,
+        item: itemDto,
         available: "0",
         seconds: "0",
         scrap: "0",
         inTransit: "0",
         bySite: [],
         buckets: [],
+        hiddenBuckets: 0,
       };
     }
   }
@@ -846,6 +862,7 @@ export async function getStockOnHand(
     ORDER BY "site_id", "location_id", "grade", "length_mm"
   `;
 
+  const blindScopes = options.skipCountBlinding ? [] : await loadBlindScopes(tx, ctx);
   const siteIds = [...new Set(rows.map((r) => r.site_id))];
   const locationIds = [...new Set(rows.map((r) => r.location_id))];
 
@@ -871,6 +888,7 @@ export async function getStockOnHand(
   let seconds = new Decimal(0);
   let scrap = new Decimal(0);
   let inTransit = new Decimal(0);
+  let hiddenBuckets = 0;
 
   const siteSummaries = new Map<
     string,
@@ -892,6 +910,17 @@ export async function getStockOnHand(
     const site = siteById.get(row.site_id);
     const location = locationById.get(row.location_id);
     if (!site || !location) continue;
+
+    if (
+      isBucketBlinded(blindScopes, {
+        siteId: row.site_id,
+        locationId: row.location_id,
+        categoryId: item.categoryId,
+      })
+    ) {
+      hiddenBuckets += 1;
+      continue;
+    }
 
     let siteAgg = siteSummaries.get(site.id);
     if (!siteAgg) {
@@ -952,13 +981,14 @@ export async function getStockOnHand(
   return {
     companyId: ctx.companyId,
     productId: item.id,
-    item,
+    item: itemDto,
     available: available.toFixed(),
     seconds: seconds.toFixed(),
     scrap: scrap.toFixed(),
     inTransit: inTransit.toFixed(),
     bySite,
     buckets,
+    hiddenBuckets,
   };
 }
 

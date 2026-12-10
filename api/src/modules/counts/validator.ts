@@ -60,8 +60,27 @@ const CreateCountSchema = z
   .object({
     siteId: idSchema,
     scope: z.enum([CountScope.LOCATION, CountScope.CATEGORY]),
+    locationId: idSchema.optional(),
+    categoryId: idSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.scope === CountScope.LOCATION) {
+      if (!value.locationId) {
+        ctx.addIssue({ code: "custom", path: ["locationId"], message: "locationId is required for LOCATION scope" });
+      }
+      if (value.categoryId) {
+        ctx.addIssue({ code: "custom", path: ["categoryId"], message: "categoryId is not allowed for LOCATION scope" });
+      }
+    } else {
+      if (!value.categoryId) {
+        ctx.addIssue({ code: "custom", path: ["categoryId"], message: "categoryId is required for CATEGORY scope" });
+      }
+      if (value.locationId) {
+        ctx.addIssue({ code: "custom", path: ["locationId"], message: "locationId is not allowed for CATEGORY scope" });
+      }
+    }
+  });
 
 const RejectCountSchema = z
   .object({
@@ -177,8 +196,8 @@ export function parseRejectBody(body: unknown): RejectCountInput {
   return parsed.data;
 }
 
-/** Validates the body of POST /counts/:countId/post. Both fields are optional. */
-export function parsePostBody(body: unknown): PostCountInput {
+/** Validates optional ledger adjustment metadata supplied during approval or legacy recovery. */
+export function parseCountAdjustmentBody(body: unknown): PostCountInput {
   const source = body === undefined || body === null ? {} : body;
   if (!isPlainObject(source)) {
     throw new CountError(400, "invalid_body", "Request body must be a JSON object");
@@ -186,7 +205,7 @@ export function parsePostBody(body: unknown): PostCountInput {
   rejectServerManagedFields(source, "Request body");
   const parsed = PostCountSchema.safeParse(source);
   if (!parsed.success) {
-    throw new CountError(400, "invalid_post", firstIssue(parsed.error));
+    throw new CountError(400, "invalid_count_adjustment", firstIssue(parsed.error));
   }
   if (parsed.data.reasonCode === "OTHER" && !parsed.data.note) {
     throw new CountError(400, "note_required", 'Reason "OTHER" needs a note (BRD rule 9)');

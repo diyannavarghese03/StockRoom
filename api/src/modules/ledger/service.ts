@@ -217,6 +217,12 @@ function assertValidContext(ctx: AuthContext): void {
   if (!ctx.companyId || !ctx.userId || !ctx.role) {
     throw new LedgerValidationError("invalid_auth_context", "Authenticated companyId, userId, and role are required");
   }
+  if (ctx.role !== UserRole.ADMINISTRATOR && ctx.allowedSiteIds === undefined) {
+    throw new LedgerForbiddenError(
+      "site_not_authorized",
+      "User site authorization context is missing",
+    );
+  }
 }
 
 function validateAndNormalizeInput(rawInput: PostMovementInput): {
